@@ -1,0 +1,42 @@
+# Isolated development dependencies only. Provide reviewed immutable image references.
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?Set a reviewed PostgreSQL image by digest}
+    environment:
+      POSTGRES_DB: sentinelai
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap
+    secrets: [bootstrap]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "sentinelai"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:?Set a reviewed Keycloak image by digest}
+    command: ["start", "--hostname=https://localhost:8443", "--http-enabled=false", "--https-certificate-file=/run/secrets/tls_cert", "--https-certificate-key-file=/run/secrets/tls_key"]
+    secrets: [tls_cert, tls_key]
+    networks: [identity]
+    read_only: true
+    tmpfs: [/tmp, /opt/keycloak/data:uid=1000,gid=0]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+networks:
+  data:
+    internal: true
+  identity:
+    internal: true
+volumes:
+  pgdata:
+secrets:
+  bootstrap:
+    file: ${SENTINEL_SECRET_DIR:?Required}/pg_bootstrap
+  tls_cert:
+    file: ${SENTINEL_SECRET_DIR:?Required}/tls.crt
+  tls_key:
+    file: ${SENTINEL_SECRET_DIR:?Required}/tls.key
