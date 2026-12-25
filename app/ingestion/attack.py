@@ -143,9 +143,14 @@ def stage(raw: bytes, *, snapshot: ApprovedSnapshot, session: Grant,
           resolve: Callable[[], Grant], scan: Callable[[bytes], bool],
           pipeline: Pipeline, audit: Callable[[str], None]) -> Stage:
     """Internal only. Return the whole reviewed-input batch or no records at all."""
+    return _checked(raw, snapshot, session, resolve, scan, pipeline, audit, (SOURCE,), _parse)
+
+
+def _checked(raw, snapshot, session, resolve, scan, pipeline, audit, sources, parse):
+    """Shared offline boundary. Only internal adapters choose sources and parser."""
     def check():
         authorize(resolve(), session, snapshot.tenant, "ingest",
-                  related=snapshot.importer == session.actor and snapshot.source == SOURCE)
+                  related=snapshot.importer == session.actor and snapshot.source in sources)
     try:
         check()
         if type(raw) is not bytes or not 0 < len(raw) <= MAX_BYTES:
@@ -154,7 +159,7 @@ def stage(raw: bytes, *, snapshot: ApprovedSnapshot, session: Grant,
             raise ValueError()
         if scan(raw) is not True:
             raise ValueError()
-        result = _parse(raw, snapshot, pipeline)
+        result = parse(raw, snapshot, pipeline)
         check()
         audit("pending_review")
         return result

@@ -11,6 +11,31 @@ local guardrails and durable audit. Never generate the expected digest from
 the incoming file. A successful batch is pending review with empty access
 lists. No upload route, publication or search is enabled.
 
+Run `python -m scripts.verify_ingestion` with Docker Desktop and a local
+postgres:16-alpine image. This uses disposable TLS PostgreSQL, synthetic
+STIX and simulated detectors. It applies migrations 001 through 005 only
+inside the fixture. It checks tenant isolation, duplicate rejection, masking,
+audit totals and immutable decisions.
+
+The internal app.ingestion.review module accepts trusted server-side grants.
+An importer (I) submits a snapshot. A different source administrator (A)
+inspects the sanitized content and decides against its exact revision and
+source digest. A duplicate digest or revision conflicts within that tenant.
+Rejected inputs leave digest-only quarantine evidence for bounded byte inputs.
+Keep raw files in separate controlled storage. Approval grants no search access.
+
+### Offline advisory checks
+
+Run `python -m pytest -q tests/unit/test_advisories.py`. The internal
+`stage_advisories` entry point accepts one NVD CVE 2.0 JSON page or one
+CISA KEV JSON catalog from an independently approved snapshot. The revision
+is the 40-character lowercase hex ID of the trusted local manifest revision,
+separate from the SHA-256 of the exact file. Only selected fields are
+validated and retained. Zone-free NVD timestamps are interpreted as UTC.
+KEV dates use midnight UTC for addition and catalog release for freshness.
+Rejected NVD IDs are withdrawal signals. Missing IDs on a page imply nothing.
+These in-memory batches have no persistence or publication path yet.
+
 The FastAPI factory is app.api.create_app. Direct loopback HTTPS only. Browser routes
 deny login by default. Pass database_ca as an absolute path to the trusted PostgreSQL
 CA file to select the Keycloak and PostgreSQL adapter. See SECURITY.md.

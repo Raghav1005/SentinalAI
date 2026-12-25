@@ -1,5 +1,44 @@
 # SentinelAI implementation progress
 
+## Phase 2.1 database verification and 2.2 offline adapters — 25 December 2026
+
+Owner ran scripts.verify_ingestion on PostgreSQL digest
+e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93.
+PASS staging, review, masking, row security, quarantine and cleanup.
+This resolves the earlier database test blocker for 005 with synthetic STIX.
+It predates the shared validation refactor. Repeat after that change.
+
+app/ingestion/attack.py now shares its checked import boundary with
+app/ingestion/advisories.py. Offline NVD pages and KEV catalogs are staged
+in memory only. tests/unit/test_advisories.py adds 12 synthetic cases.
+Full suite passed 163 tests and 13 subtests in 10.76s with one TestClient
+warning, zero failures or skips. git diff --check passed. Local develop
+at fd641bd, Git index lock creation denied, edits pending commit and push.
+
+Next add durable advisory review with independent source and page versions,
+test withdrawal propagation and verify approved fixtures with real scanners.
+No live feeds, retrieval, publication or Phase 1 sign-off.
+
+## Phase 2.1 PostgreSQL review checkpoint — 25 December 2026
+
+Owner pushed fd641bd to develop and verified a clean checkout after 147 tests
+and 13 subtests passed. This supersedes the previous Git blocker for that commit.
+
+New local work in migrations/005_attack_review.sql, app/ingestion/review.py,
+scripts/verify_ingestion.py, tests/unit/test_attack_review.py and README.md.
+Added tenant-scoped append-only sanitized snapshots, unique revision and digest,
+digest-only quarantine evidence and independent admin decisions. Transactional
+audit accompanies successful writes. No publication or raw file storage.
+
+Four new mocked tests passed. Full suite passed 151 tests and 13 subtests
+in 14.62s with one TestClient deprecation warning, no failures or skips.
+Live verification stopped at Docker image inspection with CalledProcessError.
+Docker Desktop Linux engine pipe access denied. Owner next runs
+`python -m scripts.verify_ingestion` before relying on SQL or applying 005
+outside the disposable fixture. Git staging dry run denied .git/index.lock.
+New edits remain uncommitted. Phase 1 sign-off, live detector and source
+verification, isolated raw quarantine, withdrawal and indexing remain open.
+
 ## Phase 2 started by explicit instruction — 25 December 2026
 
 Module 2.1 is in progress. This entry supersedes earlier phase status lines.
