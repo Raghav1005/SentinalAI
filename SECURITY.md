@@ -68,3 +68,46 @@ softmax labels are supported. Token-level PII models require offsets. Missing
 detectors, invalid shapes and excessive input lengths must deny the call.
 No trained weights or thresholds ship with this checkout. Do not substitute
 test detectors or sentiment scores for mandatory moderation.
+
+## Gateway budget boundary
+
+For analyst summaries use SummaryGateway.run with an authenticated Grant
+and resource UUID. Only trusted startup code supplies the tenant route map,
+provider prices, mandatory pipeline, authorized reader and TLS connection
+factory. The reader must enforce the assignment using the supplied scoped
+transaction and return the assigned Resource or None. Never construct it
+from caller-supplied content. There is no default tenant route. The gateway
+checks membership, assignment and unchanged content before dispatch and
+again before releasing output. Service workers need a separate verified lease.
+The lower-level invoke and summarize functions do not verify assignments.
+
+Each attempt uses one random audit ID with separate quota and gateway events.
+A role change can prevent disclosure after generation but cannot recall a
+dispatched request. Charges remain due. If membership is removed completely,
+the tenant audit policy can reject the denial write too. The request fails
+closed. There is no independent gateway audit sink for that case yet.
+Only numeric bounds, usage, stage durations and control flags are attached
+to the gateway span. The upper bound includes the output allowance.
+
+Migration 004 adds a non-login definer role with a fixed search path. The API
+gets function execution only. The migration administrator must be able to
+create roles and transfer function ownership. Provision policy rows offline.
+
+At READ COMMITTED each budget transition locks one tenant policy row.
+Reservations count toward user-day and tenant-month caps in UTC, based on
+reservation time. Missing policies deny access. Unknown or interrupted usage
+retains its full reservation until review. A reported overrun freezes that
+tenant. RPM includes failed attempts that reached reservation. This depends
+on accurate provider bounds, trusted session settings and trusted prices.
+It does not enforce resource authorization by itself. A compromised API
+could forge context or usage. Separate reconciliation and spend monitoring
+are still required. No external generation route is enabled.
+
+### Direct abuse moderation
+
+The gateway checks normalized input and output before and after PII masking.
+An explicit negative toxicity decision is required, and a narrow English
+direct-insult rule can still deny the text. Quotes do not establish trusted
+evidence provenance. Quoted abuse may therefore be blocked. The rule misses
+other languages and indirect abuse. Preserve original evidence outside the
+generation path pending a trusted evidence review workflow.

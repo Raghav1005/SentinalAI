@@ -11,8 +11,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-ORIGIN = "https://localhost:8443"
-ISSUER = ORIGIN + "/realms/sentinelai"
+ORIGIN = "https://127.0.0.1:9443"
+IDP_ORIGIN = "https://localhost:8443"
+ISSUER = IDP_ORIGIN + "/realms/sentinelai"
 CLIENT = "sentinelai-api"
 
 
@@ -34,7 +35,7 @@ def certificate(folder: Path):
 
 
 def provision(root: Path):
-    for subdir in ("idp","db"):
+    for subdir in ("idp","db","api"):
         folder = root/subdir
         folder.mkdir(mode=0o700)
         certificate(folder)

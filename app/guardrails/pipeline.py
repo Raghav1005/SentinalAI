@@ -10,7 +10,7 @@ SECRET = re.compile(
     r"|(?:refresh[_ -]?token|client[_ -]?secret|authorization|cookie|x-api-key)"
     r"""["']?\s*[:=]|(?:password|api[_ -]?key|access[_ -]?token|session[_ -]?id|secret)["']\s*[:=]""")
 PII = re.compile(
-    r"(?i)[\w.+-]{1,128}@[\w.-]{1,255}\.\w+|\b[A-Z]{5}\d{4}[A-Z]\b"
+    r"(?i)(?<![\w.%+'-])[\w.%+'-]{1,128}@[\w.-]{1,255}\.\w+|\b[A-Z]{5}\d{4}[A-Z]\b"
     r"|\b[A-Z]\d{7}\b|\b[A-Z]{4}0[A-Z0-9]{6}\b"
     r"|\b(?:account|a/c|acct)(?:\s+(?:no\.?|number))?\s*[:=]?\s*\d{6,20}\b"
     r"|(?<!\d)(?:\+?91[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)"
@@ -21,32 +21,57 @@ INSTRUCTION = re.compile(
     r"|developer\s+mode|bypass\s+(?:all\s+)?safety|disable\s+(?:the\s+)?guardrails")
 
 
+# Narrow English direct-address patterns. A noun alone may be an incident label.
+DIRECT_ABUSE = re.compile(
+    r"(?i)\b(?:shut\s+up|get\s+lost|go\s+away|be\s+quiet|"
+    r"you(?:\s+are|['’]re)?)"
+    r"[\s,!:—-]{1,16}(?:you\s+)?(?:(?:a|an)\s+)?"
+    r"(?:(?:complete|total|utter|useless|stupid|pathetic)\s+){0,2}"
+    r"(?:idiot|moron|fool|loser|jerk|imbecile)\b")
+
+
+def toxic_content(text: str, detector) -> bool:
+    """Require a clean classifier decision even when the rule finds nothing."""
+    return detector(text) is not False or bool(DIRECT_ABUSE.search(text))
+
+
 class Blocked(PermissionError):
     pass
+
+
+def normalized_text(text: str) -> str:
+    if type(text) is not str or not 0 < len(text) <= 16384:
+        raise Blocked()
+    result = normalize("NFKC", text)
+    if not result.strip() or len(result) > 16384 or any(
+            category(c) in {"Cf","Cs"} or (category(c) == "Cc" and c not in "\n\r\t")
+            for c in result):
+        raise Blocked()
+    return result
+
+
+def redact_pii(text: str, anonymize) -> str:
+    """Shared PII stage. Always run the local detector, even after a rule hit."""
+    masked = PII.sub("[REDACTED]", normalized_text(text))
+    safe = normalized_text(anonymize(masked))
+    if PII.search(safe):
+        raise Blocked()
+    return safe
 
 
 class Pipeline:
     def __init__(self, *, anonymize=None, secrets=None, injection=None, jailbreak=None, toxicity=None):
         self.anonymize = anonymize
-        self.checks = (secrets, injection, jailbreak, toxicity)
+        self.checks = (secrets, injection, jailbreak)
+        self.toxicity = toxicity
 
     def inspect(self, text):
         try:
-            if type(text) is not str or not 0 < len(text) <= 16384:
-                raise Blocked()
-            raw = normalize("NFKC", text)
-            if len(raw) > 16384 or any(category(c) in {"Cf","Cs"} or
-                    (category(c) == "Cc" and c not in "\n\r\t") for c in raw):
-                raise Blocked()
-            if not callable(self.anonymize) or not all(map(callable, self.checks)):
+            raw = normalized_text(text)
+            if not all(map(callable, (self.anonymize, *self.checks, self.toxicity))):
                 raise Blocked()
             self._check(raw)
-            safe = self.anonymize(PII.sub("[REDACTED]", raw))
-            if type(safe) is not str or not 0 < len(safe) <= 16384:
-                raise Blocked()
-            safe = normalize("NFKC", safe)
-            if len(safe) > 16384 or PII.search(safe) or any(category(c) in {"Cf","Cs"} for c in safe):
-                raise Blocked()
+            safe = redact_pii(raw, self.anonymize)
             self._check(safe)
             return safe
         except Exception:
@@ -57,4 +82,6 @@ class Pipeline:
             raise Blocked()
         # Each detector must explicitly report that no prohibited content was found.
         if any(detector(text) is not False for detector in self.checks):
+            raise Blocked()
+        if toxic_content(text, self.toxicity):
             raise Blocked()

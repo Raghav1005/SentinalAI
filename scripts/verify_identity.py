@@ -11,12 +11,13 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
-from fastapi.testclient import TestClient
+from threading import Thread
 import httpx
 from psycopg import sql
 
 from app.api import create_app
-from scripts.identity_fixture import ORIGIN, ISSUER, CLIENT, provision
+from app.server import server
+from scripts.identity_fixture import ORIGIN, IDP_ORIGIN, ISSUER, CLIENT, provision
 from scripts.verify_postgres import ROOT, docker
 
 
@@ -62,7 +63,7 @@ def database(root, ref):
 def keycloak(root, ref):
     return service("--memory=1536m","--user","1000:0","-p","127.0.0.1:8443:8443",
         "--mount",f"type=bind,src={root/'idp'},dst=/opt/keycloak/data/import,readonly",
-        ref,"start","--import-realm","--hostname="+ORIGIN,"--http-enabled=false",
+        ref,"start","--import-realm","--hostname="+IDP_ORIGIN,"--http-enabled=false",
         "--https-certificate-file=/opt/keycloak/data/import/tls.crt",
         "--https-certificate-key-file=/opt/keycloak/data/import/tls.key")
 
@@ -141,13 +142,37 @@ def sign_in(api, ctx, user):
     require(api.get(path).status_code==401,"Callback replay accepted")
 
 
+@contextmanager
+def live_api(app, root):
+    listener = server(app, root/"api")
+    thread = Thread(target=listener.run, daemon=True)
+    thread.start()
+    try:
+        deadline = monotonic() + 15
+        while not listener.started:
+            require(thread.is_alive() and monotonic() < deadline,
+                    "API startup failed. Check loopback port 9443")
+            sleep(0.05)
+        tls = ssl.create_default_context(cafile=root/"api"/"tls.crt")
+        with httpx.Client(base_url=ORIGIN, verify=tls, trust_env=False,
+                          timeout=15, follow_redirects=False) as api:
+            probe = api.get("/live")
+            require(probe.status_code == 200 and "server" not in probe.headers,
+                    "HTTPS liveness check failed")
+            yield api
+    finally:
+        listener.should_exit = True
+        thread.join(20)
+        require(not thread.is_alive(), "API shutdown timed out")
+
+
 def exercise(root, cid, port, users, grants, ctx):
     env = dict(SENTINEL_ENV="development",SENTINEL_ORIGIN=ORIGIN,SENTINEL_ISSUER=ISSUER,
                SENTINEL_AUDIENCE=CLIENT,SENTINEL_DB_HOST="127.0.0.1",SENTINEL_SECRET_DIR=str(root))
     os.environ.update(env)
     app = create_app(database_ca=root/"db"/"tls.crt", issuer_ca=root/"idp"/"tls.crt",
                      database_port=port)
-    with TestClient(app,base_url=ORIGIN,client=("127.0.0.1",1234),follow_redirects=False) as api:
+    with live_api(app, root) as api:
         require(api.get("/ready").status_code==200,"Identity dependencies not ready")
         for user, (_,tenant,actor,role) in zip(users,grants,strict=True):
             sign_in(api,ctx,user)
@@ -215,7 +240,7 @@ def verify():
             wait_for_realm(ctx)
             print("Checking browser sessions and PostgreSQL authorization",flush=True)
             exercise(root,cid,port,users,grants,ctx)
-    print("PASS Keycloak, TLS, two tenants, callback replay, CSRF, revocation, logout and denial auditing")
+    print("PASS FastAPI HTTPS, Keycloak, two tenants, callback replay, CSRF, revocation, logout and denial auditing")
 
 
 if __name__ == "__main__":

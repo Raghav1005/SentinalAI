@@ -24,7 +24,7 @@ class Settings:
 
 _ALLOWED = {
     "SENTINEL_ENV": {"development"},
-    "SENTINEL_ORIGIN": {"https://localhost:8443"},
+    "SENTINEL_ORIGIN": {"https://127.0.0.1:9443"},
     "SENTINEL_ISSUER": {"https://localhost:8443/realms/sentinelai"},
     "SENTINEL_AUDIENCE": {"sentinelai-api"},
     "SENTINEL_DB_HOST": {"postgres", "127.0.0.1"},

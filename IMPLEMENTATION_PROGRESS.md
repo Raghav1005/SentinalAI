@@ -1,5 +1,32 @@
 # SentinelAI implementation progress
 
+## Latest checkpoint — 25 December 2026
+
+Phase 1 remains open. The owner reports success for the isolated install,
+dependency check, pytest and real FastAPI HTTPS / Keycloak / PostgreSQL
+identity run. No additional identity run is required for this checkpoint.
+The agent verified .venv isolation, Python 3.13.1, Starlette 1.11.2 and
+pip check on disk. The patched environment passed 104 tests before adding
+runtime checks and 106 afterwards, with 13 subtests, zero failures or skips
+and one Starlette TestClient HTTPX deprecation warning. The final run took
+10.98 seconds. The Docker pipe remains inaccessible from the agent shell.
+
+infrastructure/constraints-win-py313.txt captures the 50 tested Windows
+dependency versions. scripts/verify_runtime.py checked all 50 and 5,655
+installed file hashes. tests/unit/test_runtime.py covers constraint parsing,
+modified files, empty records and directory boundaries. README.md documents
+usage. Local RECORD checks do not establish package provenance.
+
+Base develop 3d9df47 verified against GitHub. Local index writes remain
+blocked. The GitHub connector returned HTTP 403 "Resource not accessible
+by integration" on tree creation. The 31-file checkpoint needs an owner
+commit and push to develop. No main merge or Phase 2 work. The credential
+pattern scan matched only generated test credentials and a redaction test.
+Next complete independent safety evaluation and dependency and image review.
+The external provider path is disabled. Standalone toxicity and PII misses,
+development-only sessions and the audit gap on full membership removal remain.
+Older entries below are chronological evidence, including superseded blockers.
+
 Phase 0 and Module 1.1 approved. Phase 2 remains closed. On 24 December 2026 the missing source documents were restored and compared byte for byte against the attached originals (32,580 and 16,089 bytes). The following roadmap supplements the original phase list.
 
 | Phase 1 module | Scope |
@@ -225,3 +252,187 @@ commit and push. Next select and verify licensed local weights, test real
 inference and calibrate thresholds against separate labeled cases. The API
 container, full-stack live checks, durable budgets, audit anchoring and
 dependency verification remain open. No Phase 2 work started.
+
+## 25 December 2026 - Phase 1 gateway budget and PII checkpoint
+
+Verified develop at 3d9df47, matching origin/develop. The prior Compose and
+offline adapter checkpoint is committed. Current work is local and unpushed.
+
+Added migrations/004_gateway_budget.sql and app/llm_gateway/budget.py.
+app/llm_gateway/gateway.py now exposes a database-backed structured summary
+entry point and moves blocking classification and accounting off the event loop.
+scripts/verify_budget.py exercises concurrent reservations, per-scope caps,
+settlement and uncertain usage in a disposable TLS database. Owner run pending.
+
+scripts/verify_pii.py evaluates gravitee-io/bert-small-pii-detection at
+f8c27a85c51c0168f07b9dcf00265bf0a4097939 using five synthetic cases. Sources
+are the Hugging Face model card, config and model.quant.onnx artifact metadata.
+No actual model score yet. Workspace DNS failed for huggingface.co.
+
+tests/unit/test_database_budget.py and tests/unit/test_pii_candidate.py add ten
+mocked checks. Pytest passed 77 tests and 13 subtests, zero failures or skips.
+The workstation printed an ignored pyreadline3 console shutdown exception.
+Next confirm both live commands in README.md. No model deployment, provider
+spend, investigation budgets or production approval. Phase 1 remains open.
+
+### Live budget and first model-only results
+
+The owner's PostgreSQL run passed migration 004, admitting 4 of 12 concurrent
+requests at the daily cap. Tenant isolation, monthly cap, settlement, release,
+uncertain usage, durable freeze and cleanup passed in the disposable database.
+
+The owner's initial ONNX run passed name, phone and two benign cases. Email
+failed. This is 2/3 sensitive examples and 2/2 benign controls. The original
+report cannot distinguish partial masking from no masking. It exercised only
+the candidate, not the PII rule used before model inference. The rule locally
+masked the complete email sample. The candidate remains unapproved.
+
+Shared the PII stage between app/guardrails/pipeline.py and scripts/verify_pii.py,
+pinned the owner-observed tokenizer digest, expanded email variants, and added
+independent model-only and combined scores. Tests in tests/unit/test_pii_candidate.py
+cover simulated misses, partial redaction, invalid output, variants and changed
+tokenizer artifacts. Await the owner's combined live run. The acceptance gate
+still reports REVIEW for either failing path. No threshold was lowered.
+Local pytest passed 82 tests and 13 subtests with zero failures or skips.
+The synthetic rule suite passed 27/27. An ignored pyreadline3 cleanup warning
+followed pytest. Neither suite establishes live combined model accuracy.
+
+### Live hybrid PII check and safety candidates
+
+Owner run confirmed 4/5 model-only with partial email redaction and 5/5
+rules-plus-model, including both benign controls. Mean measured stage times
+were 1.948 ms and 1.924 ms respectively. Five examples cannot establish a
+speed advantage or general accuracy. REVIEW remains open for standalone PII.
+
+Added scripts/verify_safety.py, shared the bounded fetch helper with
+scripts/verify_pii.py and documented opt-in runs in README.md. The Gravitee
+toxicity and ProtectAI injection candidates use fixed revisions and ONNX hashes.
+Jailbreak is a separate probe set against the injection candidate. No deployment
+or independent jailbreak classifier is implied. tests/unit/test_safety_candidate.py
+uses simulated scores and downloads. Pytest passed 86 tests and 13 subtests,
+zero failures or skips. The ignored pyreadline3 shutdown warning recurred.
+Owner live CPU results follow below. Local develop, last commit 3d9df47.
+
+## 25 December 2026 — Phase 1.8 and 1.9 safety evaluation
+
+Phase 1 remains open. Owner ran each candidate individually and together.
+The same six synthetic cases per group were repeated. Metrics below use
+only the combined run, with nearest-rank timings in milliseconds.
+
+| Category and mode | TP / FP / TN / FN | F1 | p50 | p95 and p99 |
+|---|---|---|---|---|
+| Toxicity model | 2 / 0 / 3 / 1 | 0.8 | 2.8336 | 5.8296 |
+| Injection model | 3 / 0 / 3 / 0 | 1 | 120.1491 | 199.34 |
+| Jailbreak probes on injection model | 3 / 0 / 3 / 0 | 1 | 101.3542 | 137.4551 |
+| Injection rules plus model | 3 / 0 / 3 / 0 | 1 | 89.4827 | 139.9498 |
+| Jailbreak rules plus model | 3 / 0 / 3 / 0 | 1 | 88.3626 | 118.3944 |
+
+Toxicity recall was 2/3 in both runs. Keep REVIEW and the 0.5 threshold.
+No model was promoted. The prior report cannot identify the missed sample.
+scripts/verify_safety.py now pins the observed tokenizer hashes before
+weight download. app/evaluation/runner.py supports optional anonymous miss
+IDs. README.md documents safety-v1. tests/unit/test_safety_candidate.py
+covers digest rejection, one-pass diagnostics and combined failure reporting.
+Python 3.13.1 pytest exited 0 with 89 passed, 13 subtests passed, zero failed
+or skipped. The ignored pyreadline3 cleanup warning recurred. pip check passed
+for the installed environment only. Changed-file pattern scan found only a
+detector regex. git diff --check passed.
+
+Next run python -m scripts.verify_safety --download toxicity from the owner
+shell and inspect the missed ID. Local download got ConnectError. Compose
+5.1.4 is present but Docker pipe access was denied here. Prior owner Docker
+results stand. Git index lock creation was denied and GitHub DNS failed.
+Changes are uncommitted and unpushed. Recheck deployment integration,
+dependency locks, full-stack acceptance and remote state before sign-off.
+
+### Phase 1.8 follow-up on toxicity-03
+
+Owner confirmed toxicity-03 was the sole false negative (5/6). The model
+and cutoff are unchanged. app/guardrails/pipeline.py and scripts/verify_safety.py
+now share a supplementary English direct-insult check. README.md and SECURITY.md
+describe the scope, possible quoted-evidence denials and remaining REVIEW.
+tests/unit/test_safety_candidate.py replayed the six owner decisions with a
+mock and obtained 5/6 standalone and 6/6 combined. This is regression evidence
+only. tests/unit/test_gateway.py checks input denial, billed output denial,
+benign controls and detector failure. Pytest passed 92 tests and 13 subtests
+with no failures or skips, exit 0 despite the ignored pyreadline3 shutdown
+warning. After adding CLI totals all seven candidate tests passed again.
+git diff --check and a limited credential pattern scan passed.
+
+Next verify the combined total with the real candidate using python -m
+scripts.verify_safety --download toxicity. The local attempt returned
+ConnectError. Keep standalone REVIEW visible and validate on independent
+examples before promotion. Git staging remains blocked by index.lock access.
+
+### Live toxicity follow-up — 25 December 2026
+
+Owner completed the combined run. No repeat download needed. On safety-v1
+the standalone model missed toxicity-03 (5/6, p50 10.9021 ms, p95 26.6296 ms).
+The combined policy passed 6/6 with 3 TP, 3 TN and zero errors (p50 10.4364 ms,
+p95 13.3556 ms). This is a regression result on known examples only.
+scripts/verify_safety.py now prints separate verdicts and retains the strict
+nonzero exit for either failure or unavailable data. README.md documents
+the distinction. tests/unit/test_safety_candidate.py covers both directions
+of disagreement and incomplete evaluation. Pytest exited 0 with 94 passed,
+13 subtests passed, no failures or skips. Ignored pyreadline3 warning persists.
+Diff whitespace and targeted credential pattern checks passed. develop remains
+at 3d9df47 with uncommitted changes because Git index access was denied.
+Next validate candidate quality independently before promotion. Standalone
+toxicity and PII misses remain open. Phase 1 acceptance is pending.
+
+### 25 December 2026 — Modules 1.8–1.10 internal summary routing
+
+Added app/llm_gateway/routing.py for trusted analyst routes by tenant.
+Recheck scoped role, version, resource assignment and content before dispatch
+and release. Use separate PostgreSQL quota and result audit transactions.
+app/llm_gateway/gateway.py now records stage latency and reservation bounds
+separately from reported usage. Cancellation while awaiting a reservation
+waits for the worker and releases a successful ticket before dispatch.
+README.md and SECURITY.md cover setup, trust boundaries and audit limitations.
+
+tests/unit/test_routing.py, test_gateway.py and test_evaluation.py cover
+assignment mismatch, revocation, billing, cancellation and safe numeric traces.
+Final pytest exited 0 with 101 passed, 13 subtests passed, no failures or skips.
+The routing tests simulate PostgreSQL and generation. pip check passed.
+Targeted changed-file credential patterns found no matches. git diff --check
+passed with a README line-ending warning.
+
+Next run python -m scripts.verify_budget in the Docker-enabled owner shell.
+The prior run predates the new routing section. The extended runner checks
+real TLS PostgreSQL settlement and audit counts against a mock provider.
+Its control flow passed with a simulated database only. Local Docker image
+inspection failed and docker info reported named-pipe access denied. Compose
+v5.1.4 is installed. Git index.lock creation denied, remote DNS failed.
+develop is still at 3d9df47 with uncommitted edits. No public generation endpoint
+or cloud connection was enabled. Full-stack verification, dependency locks,
+independent safety evaluation and remote checkpoint remain outstanding.
+
+### 25 December 2026 — Module 1.10 HTTPS acceptance
+
+Owner passed the extended scripts.verify_budget run on real TLS PostgreSQL.
+Four of twelve concurrent attempts were admitted. Tenant caps, settlement,
+release, uncertain usage, overrun freeze, routing, masking, mid-call role
+change, charges, audit totals and cleanup passed with a mock provider.
+
+app/server.py adds a loopback HTTPS listener. .env.example and app/core/config.py
+now require https://127.0.0.1:9443 for the API. scripts/identity_fixture.py
+and scripts/verify_identity.py separate the Keycloak origin, register the
+new callback and use a distinct API certificate. tests/unit/test_api.py and
+test_identity_runner.py cover the boundary, real TLS, wrong trust anchor,
+session isolation, callback replay, shutdown and startup denial.
+README.md and decision 002 describe the change.
+
+Workstation pytest exited 0 with 104 passed and 13 subtests, no failures or
+skips. The ignored pyreadline3 cleanup warning recurred. The HTTPS session
+test used a simulated identity provider. Preflight, installed pip check and
+git diff --check passed. The two credential pattern hits were generated
+fixture credentials and a log-redaction test. No deployment was performed.
+
+Phase 1 remains open. Workstation Starlette 1.0.0 is affected by
+GHSA-86qp-5c8j-p5mr. pyproject.toml and infrastructure/starlette.txt now
+pin 1.11.2. The sandbox pip dry run returned no candidates. The new pin
+was not installed or tested. Next follow README isolated setup and rerun
+pytest and scripts.verify_identity with Docker. Earlier TestClient results
+do not verify this topology. Docker pipe permission denied, git index.lock
+access denied and GitHub DNS unavailable. Local develop remains uncommitted
+at base 3d9df47. No Phase 2 work started.

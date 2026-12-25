@@ -1,12 +1,18 @@
 import json
+import os
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+import httpx
 from pathlib import Path
 import ssl
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from cryptography import x509
+from app.policy import Grant
+from app import server
 from scripts import verify_identity as runner
 
 
@@ -26,9 +32,18 @@ class IdentityRunnerTests(TestCase):
         self.assertEqual(len({g[1] for g in self.grants}),2)
         self.assertNotEqual(client["secret"],(self.root/"db_password").read_text())
 
+    def test_unpatched_development_server_refused(self):
+        with patch("app.server.version", return_value="1.0.0"), patch("app.server.server") as start:
+            self.assertEqual(server.main(), 1)
+            start.assert_not_called()
+
+    def test_missing_key_refuses_https(self):
+        with self.assertRaises(ValueError):
+            server.server(Mock(), self.root/"missing")
+
     def test_tls(self):
         keys = []
-        for folder in ("db","idp"):
+        for folder in ("db","idp","api"):
             cert = self.root/folder/"tls.crt"
             ctx = ssl.create_default_context(cafile=cert)
             self.assertTrue(ctx.check_hostname)
@@ -37,7 +52,36 @@ class IdentityRunnerTests(TestCase):
             parsed = x509.load_pem_x509_certificate(cert.read_bytes())
             self.assertFalse(parsed.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
             keys.append(parsed.public_key().public_numbers())
-        self.assertNotEqual(*keys)
+        self.assertEqual(len({key.n for key in keys}), 3)
+
+    def test_live_https_session_and_boundary(self):
+        identity = AsyncMock()
+        identity.exchange.return_value = (runner.ISSUER, "fixture")
+        identity.resolve.return_value = Grant(uuid4(), uuid4(), "S", 1, True)
+        env = dict(SENTINEL_ENV="development", SENTINEL_ORIGIN=runner.ORIGIN,
+                   SENTINEL_ISSUER=runner.ISSUER, SENTINEL_AUDIENCE=runner.CLIENT,
+                   SENTINEL_DB_HOST="127.0.0.1", SENTINEL_SECRET_DIR=str(self.root))
+        with patch.dict(os.environ, env, clear=True):
+            app = runner.create_app(identity=identity)
+        with runner.live_api(app, self.root) as api:
+            self.assertTrue(app.state.started)
+            self.assertEqual(api.get("/ready").status_code, 503)
+            self.assertEqual(api.get("/live", headers={"host": "localhost:8443"}).status_code, 400)
+            self.assertEqual(api.get("/live", headers={"origin": runner.IDP_ORIGIN}).status_code, 403)
+            self.assertEqual(api.get("/live", headers={"x-forwarded-for": "192.0.2.1"}).status_code, 200)
+            self.assertEqual(api.post("/live", content=b"x"*65537).status_code, 413)
+            wrong_ca = ssl.create_default_context(cafile=self.root/"idp"/"tls.crt")
+            with self.assertRaises(httpx.ConnectError):
+                httpx.get(runner.ORIGIN+"/live", verify=wrong_ca, trust_env=False, timeout=3)
+            login = api.get("/v1/auth/login")
+            query = parse_qs(urlsplit(login.headers["location"]).query)
+            self.assertEqual(query["redirect_uri"], [runner.ORIGIN+"/v1/auth/callback"])
+            path = "/v1/auth/callback?code=fixture&state="+query["state"][0]
+            self.assertEqual(api.get(path).status_code, 302)
+            self.assertEqual(api.get(path).status_code, 401)
+            self.assertEqual(api.get("/v1/me").status_code, 200)
+            self.assertNotIn("cookie", api.build_request("GET", runner.ISSUER).headers)
+        self.assertFalse(app.state.started)
 
     @patch("scripts.verify_identity.docker")
     def test_scoped_cleanup_and_bindings(self,docker):

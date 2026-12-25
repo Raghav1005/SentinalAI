@@ -3,8 +3,10 @@ import asyncio
 import json
 from dataclasses import dataclass
 from typing import Protocol
+from time import perf_counter_ns
 from opentelemetry import trace
 from app.controls import Usage
+from app.llm_gateway.budget import DatabaseBudget
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -66,36 +68,60 @@ async def invoke(prompt, *, pipeline, provider: Provider, pricing, limits, audit
         ticket = None
         dispatched = False
         try:
-            safe = pipeline.inspect(prompt)
+            started = perf_counter_ns()
+            safe = await asyncio.to_thread(pipeline.inspect, prompt)
+            span.set_attribute("latency.input_guard_ms", (perf_counter_ns()-started)/1e6)
             ceiling = provider.upper_bound(safe)
-            ticket = limits.reserve(pricing.usage(ceiling, 256))
-            audit("reserved")
-            async with asyncio.timeout(10):
-                dispatched = True
-                result = await provider.generate(safe, 256)
+            maximum = pricing.usage(ceiling, 256)
+            span.set_attribute("estimate.max_tokens", maximum.tokens)
+            span.set_attribute("estimate.max_micro_usd", maximum.micro_usd)
+            reservation = asyncio.create_task(asyncio.to_thread(limits.reserve, maximum))
+            try:
+                ticket = await asyncio.shield(reservation)
+            except asyncio.CancelledError:
+                # A DB worker may commit after its caller is cancelled.
+                ticket = await reservation
+                raise
+            await asyncio.to_thread(audit, "reserved")
+            started = perf_counter_ns()
+            try:
+                async with asyncio.timeout(10):
+                    dispatched = True
+                    result = await provider.generate(safe, 256)
+            finally:
+                span.set_attribute("latency.provider_ms", (perf_counter_ns()-started)/1e6)
             if not isinstance(result, Response):
                 raise ValueError("Invalid provider response")
             actual = pricing.usage(result.input_tokens, result.output_tokens)
             over_limit = result.input_tokens > ceiling or result.output_tokens > 256
             completed, ticket = ticket, None
-            limits.settle(completed, actual, over_limit=over_limit)
+            await asyncio.to_thread(limits.settle, completed, actual, over_limit=over_limit)
             span.set_attribute("usage.input_tokens", result.input_tokens)
             span.set_attribute("usage.output_tokens", result.output_tokens)
             span.set_attribute("usage.micro_usd", actual.micro_usd)
-            answer = (inspect_summary(result.text, pipeline) if structured
-                      else pipeline.inspect(result.text))
-            audit("allowed")
+            started = perf_counter_ns()
+            answer = (await asyncio.to_thread(inspect_summary, result.text, pipeline) if structured
+                      else await asyncio.to_thread(pipeline.inspect, result.text))
+            span.set_attribute("latency.output_guard_ms", (perf_counter_ns()-started)/1e6)
+            await asyncio.to_thread(audit, "allowed")
             span.set_attribute("gateway.allowed", True)
             return answer
         except (Exception, asyncio.CancelledError) as exc:
             # No retry or refund when provider usage is unknown.
-            if ticket is not None:
-                limits.abandon(ticket, dispatched=dispatched)
-                span.set_attribute("usage.unconfirmed", dispatched)
             try:
-                audit("denied")
+                if ticket is not None:
+                    await asyncio.to_thread(limits.abandon, ticket, dispatched=dispatched)
+                    span.set_attribute("usage.unconfirmed", dispatched)
+                await asyncio.to_thread(audit, "denied")
             except Exception:
                 raise PermissionError("Audit unavailable") from None
             if isinstance(exc, asyncio.CancelledError):
                 raise
             raise PermissionError("Gateway denied") from None
+
+
+async def summarize(prompt, *, grant, open_connection, pipeline, provider, pricing, audit):
+    """Internal call after resource authorization. No in-memory budget fallback."""
+    return await invoke(prompt, pipeline=pipeline, provider=provider, pricing=pricing,
+                        limits=DatabaseBudget(grant, open_connection), audit=audit,
+                        structured=True)

@@ -11,7 +11,7 @@ from test_config import ConfigTests as Fixture
 class ApiTests(TestCase):
     setUp = Fixture.setUp
 
-    def make_client(self, peer="127.0.0.1", url="https://localhost:8443"):
+    def make_client(self, peer="127.0.0.1", url="https://127.0.0.1:9443"):
         with patch.dict(os.environ, self.env, clear=True):
             app = create_app()
         return TestClient(app, base_url=url, client=(peer, 1234))
@@ -32,7 +32,7 @@ class ApiTests(TestCase):
     def test_private(self):
         with self.make_client("192.0.2.2") as c:
             self.assertEqual(c.get("/live", headers={"X-Forwarded-For":"127.0.0.1"}).status_code, 404)
-        with self.make_client(url="http://localhost:8443") as c:
+        with self.make_client(url="http://127.0.0.1:9443") as c:
             self.assertEqual(c.get("/live").status_code, 400)
 
     def test_policy(self):

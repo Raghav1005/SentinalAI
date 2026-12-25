@@ -19,3 +19,19 @@ The browser initiates authorization code flow via the backend. Store single-use 
 Rotate opaque session IDs at login. Require Secure, HttpOnly, SameSite=Lax cookies, Origin checks and a session-bound CSRF token for mutations. Expire after 15 minutes idle or eight hours absolute. Require reauthentication on expiry. Revoke local session and provider grant on logout. Use separate scoped service principals. Deny on missing membership, stale grants or unavailable verification. Never expose tokens in logs or browser storage.
 
 References [Keycloak](https://www.keycloak.org/securing-apps/oidc-layers) and [OAuth security BCP](https://www.rfc-editor.org/rfc/rfc9700). This design requires live realm validation.
+
+## Development HTTPS acceptance
+
+The old in-memory API and Keycloak shared the same origin. Separate the API
+at https://127.0.0.1:9443 from Keycloak at https://localhost:8443 to avoid
+port contention and host-only cookie sharing. Use different private keys and
+exact callback registration. Keep a single worker for in-memory sessions,
+ignore forwarded headers and disable Uvicorn request logging. The disposable
+test opens a short-lived synthetic loopback listener. Deployment remains blocked
+pending a verified lock, advisory checks and live acceptance.
+
+The [Starlette advisory](https://github.com/advisories/GHSA-86qp-5c8j-p5mr)
+includes the workstation's 1.0.0. The existing boundary compares the entire
+Host header list and uses the ASGI path. Retain these controls. The project
+now pins 1.11.2 with its [PyPI wheel hash](https://pypi.org/project/starlette/1.11.2/#files)
+in infrastructure/starlette.txt. Validate this combination in isolation before use.

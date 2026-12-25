@@ -4,7 +4,7 @@ from math import ceil
 from time import perf_counter_ns
 
 
-def evaluate(cases, detect):
+def evaluate(cases, detect, *, report_misses: bool = False):
     groups = defaultdict(lambda: dict(tp=0,fp=0,tn=0,fn=0,latencies=[]))
     for category, sample, expected in cases:
         start = perf_counter_ns()
@@ -14,6 +14,11 @@ def evaluate(cases, detect):
             raise ValueError("Expected binary labels")
         group = groups[category]
         group["latencies"].append(elapsed)
+        if report_misses and observed != expected:
+            group.setdefault("misses", []).append({
+                "case_id": f"{category}-{len(group['latencies']):02d}",
+                "error": "false_positive" if observed else "false_negative",
+            })
         group[("t" if observed == expected else "f")+("p" if observed else "n")] += 1
     for group in groups.values():
         times = sorted(group.pop("latencies"))

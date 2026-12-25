@@ -1,4 +1,5 @@
 import asyncio
+from threading import Event
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 from app.guardrails.pipeline import Pipeline
@@ -36,6 +37,31 @@ class GatewayTests(IsolatedAsyncioTestCase):
             await self.call("hello")
         self.provider.generate.assert_not_called()
 
+    async def test_direct_abuse_denied_before_dispatch_and_on_output(self):
+        with self.assertRaises(PermissionError):
+            await self.call("Shut up, moron.")
+        self.provider.generate.assert_not_called()
+        self.provider.generate.return_value = Response("Get lost, you complete jerk!", 10, 5)
+        with self.assertRaises(PermissionError):
+            await self.call("Review the alert.")
+        self.assertEqual(self.limits.total, Usage(15,20))
+        self.assertNotIn("jerk", str(self.events))
+
+    def test_direct_address_and_neutral_reports(self):
+        for text in ("YOU’RE AN IDIOT", "Be quiet — loser!", "Ｓｈｕｔ up, fool."):
+            with self.assertRaises(PermissionError):
+                self.pipeline.inspect(text)
+        for text in ("Review the term moron.", "Shut up unused ports.",
+                     "The user reported an insult.", "You are an analyst."):
+            self.assertEqual(self.pipeline.inspect(text), text)
+
+    def test_toxicity_failure_closed(self):
+        for detector in (Mock(return_value=None), Mock(side_effect=RuntimeError("private"))):
+            self.pipeline.toxicity = detector
+            with self.assertRaises(PermissionError):
+                self.pipeline.inspect("Review this alert.")
+            detector.assert_called_once()
+
     async def test_block_output_still_billed(self):
         self.provider.generate.return_value = Response("api_key=synthetic", 10, 5)
         with self.assertRaises(PermissionError):
@@ -69,6 +95,27 @@ class GatewayTests(IsolatedAsyncioTestCase):
             await self.call("ok")
         self.assertFalse(self.limits.pending)
         self.assertEqual(self.limits.unconfirmed,Usage(276,532))
+
+    async def test_cancel_during_reservation_releases_before_dispatch(self):
+        started, release = Event(), Event()
+        reserve = self.limits.reserve
+
+        def delayed(maximum):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError()
+            return reserve(maximum)
+
+        self.limits.reserve = delayed
+        task = asyncio.create_task(self.call("ok"))
+        self.assertTrue(await asyncio.to_thread(started.wait, 3))
+        task.cancel()
+        release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertFalse(self.limits.pending)
+        self.assertEqual(self.limits.total, Usage(0,0))
+        self.provider.generate.assert_not_called()
 
     async def test_input_overrun_freezes_even_if_total_under_limit(self):
         self.provider.generate.return_value = Response("ok",21,1)

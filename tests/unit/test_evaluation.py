@@ -37,3 +37,7 @@ class EvaluationTests(IsolatedAsyncioTestCase):
             self.assertEqual(span.context.trace_id,root.get_span_context().trace_id)
             self.assertNotIn("private-",span.to_json())
         self.assertEqual(spans[1].attributes["usage.output_tokens"],2)
+        self.assertEqual(spans[1].attributes["estimate.max_tokens"],266)
+        self.assertEqual(spans[1].attributes["estimate.max_micro_usd"],1)
+        for stage in ("input_guard", "provider", "output_guard"):
+            self.assertGreaterEqual(spans[1].attributes[f"latency.{stage}_ms"], 0)
