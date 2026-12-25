@@ -2,7 +2,11 @@
 
 ## Phase 2 — Local synthetic retrieval acceptance, 25 December 2026
 
-Ingestion checkpoint e980de6 was pushed and verified on develop. This
+Phase 2 is complete for the requested local synthetic scope. Both e980de6
+and 0ce82ea43f23ac50482628ac009723d1f80788ce were verified on develop at
+https://github.com/Raghav1005/SentinalAI. The working tree was clean after
+the implementation push. Staged credential checks found fixture references
+and a synthetic denial probe only. This
 checkpoint adds app/rag, app/evaluation/retrieval.py, the opt-in search
 boundary in app/api.py and app/browser.py, infrastructure/qdrant,
 scripts/prepare_rag.py, qdrant_fixture.py, verify_rag.py, browser and RAG
