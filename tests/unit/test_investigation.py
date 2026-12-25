@@ -81,3 +81,76 @@ def test_wrong_tenant(case):
     with pytest.raises(PermissionError):
         preview(*case)
     case[0].assigned.assert_not_called()
+
+
+@pytest.fixture
+def knowledge():
+    from app.rag.search import Citation
+    from hashlib import sha256
+    quote = "Investigate failed logon attempts."
+    citation = Citation(chunk_id=uuid4(), document_id=uuid4(), source="sigma",
+                        source_url="https://example.invalid/test", version="1",
+                        content_hash="c"*64, chunk_hash=sha256(quote.encode()).hexdigest(),
+                        start=0, end=len(quote), quote=quote)
+    engine = Mock()
+    engine.search.return_value.evidence = (citation,)
+    return engine
+
+
+def test_parallel_retrieval_never_receives_event_fields(case, knowledge):
+    from threading import Barrier
+    barrier = Barrier(2, timeout=5)
+    service = case[0]
+    def read(*args, **kwargs):
+        barrier.wait()
+        return service.timeline.return_value
+    def search(*args, **kwargs):
+        barrier.wait()
+        return knowledge.search.return_value
+    service.timeline.side_effect = read
+    knowledge.search.side_effect = search
+    result = preview(*case, engine=knowledge)
+    assert knowledge.search.call_args.args == (case[1], "failed logon attempts")
+    assert knowledge.search.call_args.kwargs["source"] == "sigma"
+    citation, = knowledge.search.return_value.evidence
+    knowledge.validate.assert_called_once_with(case[1], (citation,))
+    assert result["report"]["citations"][0]["chunk_hash"] == citation.chunk_hash
+    assert citation.quote not in str(result)
+    assert set(result["metrics"]) == {"supervisor", "logs", "intelligence", "correlate",
+                                      "risk", "verify", "recommend", "render"}
+
+
+def test_invalidated_citation_denies_report(case, knowledge):
+    knowledge.validate.side_effect = PermissionError()
+    with pytest.raises(PermissionError):
+        preview(*case, engine=knowledge)
+
+
+def test_no_fallback_on_permission_failure(case, knowledge):
+    knowledge.search.side_effect = PermissionError()
+    with pytest.raises(PermissionError):
+        preview(*case, engine=knowledge)
+    assert knowledge.search.call_count == 1
+
+
+def test_timeout_bounded(case, knowledge):
+    knowledge.search.side_effect = TimeoutError()
+    result = preview(*case, engine=knowledge)
+    assert knowledge.search.call_count == 2
+    assert result["review"] == "escalate" and not result["report"]["citations"]
+    assert result["report"]["limitations"] == ("retrieval_unavailable",)
+
+
+def test_wrong_source_abstains(case, knowledge):
+    citation, = knowledge.search.return_value.evidence
+    knowledge.search.return_value.evidence = (citation.model_copy(update={"source": "incident"}),)
+    result = preview(*case, engine=knowledge)
+    assert result["review"] == "escalate" and result["rounds"] == 2
+    assert not result["report"]["recommended_actions"]
+
+
+def test_approved_reset_requires_review(case, knowledge):
+    case[0].detail.return_value["alerts"][0]["gaps"] = ["password_reset"]
+    result = preview(*case, engine=knowledge)
+    assert result["review"] == "escalate" and not result["report"]["citations"]
+    assert "possible_authorized_reset" in result["gaps"]

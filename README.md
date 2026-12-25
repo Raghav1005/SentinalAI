@@ -378,11 +378,19 @@ The last command requires Docker Desktop, the identity fixture prerequisites
 and AMSI. It provisions disposable services and uses synthetic inputs.
 See [event processing](docs/phase-3-verification.md) for the API and limits.
 
-## Phase 4 investigation preview
+## Phase 4 investigations
 
-After installing the Windows lock above, run
-`python -m scripts.verify_events --investigate` with Docker Desktop.
-This exercises the internal LangGraph preview on synthetic incident
-evidence. It returns event references, counts, existing risk and a
-review flag. Missing or oversized evidence requires escalation. No
-report publication, persistence, external inference or actions are enabled.
+Use the Windows dependency lock, prepared retrieval models and Docker
+Desktop described above. Run the following checks sequentially.
+
+~~~powershell
+python -m pytest -q
+python -m scripts.verify_events --investigate
+python -m scripts.verify_rag
+~~~
+
+The event harness exercises a facts-only preview. The RAG harness loads
+migrations 001 through 009 and exercises the internal review service with
+synthetic incidents and policies, PostgreSQL, Qdrant and local CPU models.
+It simulates scanners and guardrail models. See
+[the investigation design](docs/phase-4-investigations.md) for limits.

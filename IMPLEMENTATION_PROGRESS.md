@@ -1,5 +1,24 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Parallel retrieval and analyst review in progress
+
+Remote develop verified at 39b45b8a5a069582eaac649b81960931f5f2a289.
+Added parallel authorized retrieval, bounded refinement, citation checks,
+reference-only reports, node timings, a manual access review suggestion
+and digest-based review recovery in app/investigation.py. Migration 009
+stores decisions with row-level access and a single-decision policy.
+See docs/phase-4-investigations.md and README for scope and limitations.
+
+308 tests and 13 subtests passed in 66.41s with no failures or skips.
+scripts.verify_events --investigate passed. scripts.verify_rag passed
+with isolated PostgreSQL, Qdrant and local CPU models. The combined
+fixture verified six denials, actor isolation, review replay after
+service reconstruction, rejection of conflicting decisions and
+revocation of a cited policy. Fixed a replay failure caused by applying
+the update policy to reads of completed decisions. Scanning and model
+guardrails were simulated. No deployment. Next address job leases,
+intermediate recovery, quotas and authenticated report and review APIs.
+
 ## Phase 4 - Investigation preview in progress
 
 Verified remote develop at c76febb08e18bd12770268245dc15663fff2eba1.

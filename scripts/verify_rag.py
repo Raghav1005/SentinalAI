@@ -59,7 +59,7 @@ def evaluate(engine, analyst):
 
 
 def exercise(factory, actors, clients, root):
-    importer, admin, outsider, analyst, peer, foreign = actors
+    importer, admin, outsider, analyst, peer, foreign, worker = actors
     check(factory, importer, admin, outsider)
     check_advisories(factory, importer, admin, outsider)
     catalog = Catalog(factory)
@@ -118,6 +118,39 @@ def exercise(factory, actors, clients, root):
     answer = search(analyst, query)
     require(len(answer.evidence) == 1, "Missing permitted evidence")
     citation, = answer.evidence
+    from app.events.detect import Context
+    from app.events.normalize import Source
+    from app.events.service import Events
+    from app.investigation import preview
+    from uuid import UUID
+    from datetime import timedelta
+    service = Events(factory, worker, Context(worker.tenant), secrets.token_bytes(32), lambda _: True)
+    source = Source(importer, uuid4(), "firewall", uuid4())
+    start = datetime.now(UTC) - timedelta(minutes=5)
+    rows = [dict(event_id=f"D{i}", timestamp=(start+timedelta(seconds=i)).isoformat(),
+                 event_type="deny", username="synthetic", destination_ip="192.0.2.1") for i in range(6)]
+    service.ingest(source, uuid4(), json.dumps(rows).encode())
+    case, = service.incidents(admin)
+    incident = UUID(case["incident_id"])
+    revision = service.update(admin, incident, case["revision"], uuid4(), analyst=analyst.actor)["revision"]
+    investigate = partial(preview, service, analyst, incident, revision, engine=engine)
+    result = investigate()
+    require(result["counts"] == {"denial": 6} and result["review"] == "pending_review"
+            and result["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id)
+            and citation.quote not in str(result), "Missing or unsafe graph evidence")
+    denied(PermissionError, partial(preview, service, peer, incident, revision, engine=engine))
+    from app.investigation import Reviews
+    from app.events.service import Stale, Conflict
+    reviews = Reviews(service, engine)
+    run = reviews.start(analyst, incident, revision)["run_id"]
+    denied(LookupError, reviews.resume, peer, run)
+    resumed = Reviews(service, engine).resume(analyst, run, "approve")
+    require(resumed["decision"] == "approve" and resumed["report"]["recommended_actions"],
+            "Missing analyst review")
+    require(reviews.resume(analyst, run, "approve") == resumed, "Decision replay")
+    denied(Conflict, reviews.resume, analyst, run, "reject")
+    print("PASS review restart, actor isolation, replay and conflicting decision", flush=True)
+    print("PASS parallel LangGraph, assigned evidence, Qdrant and SQL citation verification", flush=True)
     verify_generation(engine, analyst, query, citation)
     for user in (peer, foreign):
         require(not search(user, query).evidence, "ACL leakage")
@@ -141,6 +174,11 @@ def exercise(factory, actors, clients, root):
     require("monthly" in search(analyst, query).text, "New version missing")
     catalog.revoke(admin, citation.document_id)
     require(not search(analyst, query).evidence, "Revocation missed")
+    denied(Stale, reviews.resume, analyst, run)
+    revoked = investigate()
+    require(revoked["review"] == "escalate" and not revoked["report"]["citations"],
+            "Withdrawn intelligence visible")
+    print("PASS revoked guidance escalated without citations", flush=True)
     require(not catalog.publish(admin, "policy", writer, encoder, pipeline), "Revoked version returned")
     require(clients[1].count("knowledge_private_v1", exact=True).count == 1,
             "Superseded private points remain")
@@ -181,12 +219,12 @@ def main():
         provision(root)
         tenant, other = uuid4(), uuid4()
         actors = [Grant(t, uuid4(), r, 1, True) for t, r in
-                  ((tenant, "I"), (tenant, "A"), (other, "A"), (tenant, "S"), (tenant, "S"), (other, "S"))]
+                  ((tenant, "I"), (tenant, "A"), (other, "A"), (tenant, "S"), (tenant, "S"), (other, "S"), (tenant, "W"))]
         grants = [(str(uuid4()), str(g.tenant), str(g.actor), g.role) for g in actors]
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 8):
+            for number in range(4, 10):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "

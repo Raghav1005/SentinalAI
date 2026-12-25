@@ -1,15 +1,27 @@
-"""Phase 4 read-only evidence preview. No model, external tools or persistent state."""
+"""Bounded evidence preview and durable analyst decisions. No remediation."""
 from collections import Counter
-from datetime import datetime
+from hashlib import sha256
+import json
 from time import monotonic
 from typing import TypedDict
+from functools import wraps
+from threading import Lock
 from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
 
 from app.events.detect import severity
-from app.events.service import Events, Stale
+from app.events.service import Events, Stale, Conflict, history
 from app.policy import Grant, authorize
+from app.rag.search import Citation, Retrieval, Options
+
+# Only reviewed query templates can reach retrieval. A topic match is context,
+# never proof of compromise or authority to take action.
+TOPICS = {
+    "AUTH": ("sigma", "failed logon attempts", "authentication failure", ("failed logon", "failed login")),
+    "ACCESS": ("policy", "review access permissions", "access review", ("access permissions",)),
+    "CHANGE": ("policy", "security change approval", "change control", ("change approval", "change control")),
+}
 
 
 class State(TypedDict, total=False):
@@ -23,20 +35,52 @@ class State(TypedDict, total=False):
     counts: dict[str, int]
     gaps: tuple[str, ...]
     review: str
+    context: tuple[Citation, ...]
+    limitation: str
+    contradictions: tuple[str, ...]
+    confidence: str
+    rounds: int
+    metrics: dict[str, float]
+    report: dict
+    actions: tuple[dict, ...]
 
 
-def preview(events: Events, analyst: Grant, incident: UUID, revision: int) -> State:
+def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None) -> State:
     """Run against a server-resolved grant. Never accept client graph state."""
     if type(revision) is not int or revision < 1 or not isinstance(incident, UUID):
         raise ValueError("Invalid snapshot")
     deadline = monotonic() + 120
+
+    elapsed = {}
+    lock = Lock()
+    remaining = 6
+
+    def measured(fn):
+        @wraps(fn)
+        def run(state):
+            check()
+            start = monotonic()
+            try:
+                return fn(state)
+            finally:
+                with lock:
+                    elapsed[fn.__name__] = round((monotonic() - start)*1000, 3)
+        return run
+
+    def reserve():
+        nonlocal remaining
+        check()
+        with lock:
+            if remaining <= 0:
+                raise TimeoutError("Read budget exhausted")
+            remaining -= 1
 
     def check():
         if monotonic() >= deadline:
             raise TimeoutError("Investigation deadline exceeded")
 
     def snapshot():
-        check()
+        reserve()
         detail = events.detail(analyst, incident)
         if detail["revision"] != revision or detail["incident_id"] != str(incident):
             raise Stale()
@@ -56,18 +100,18 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int) -> St
             gaps.append("missing_evidence")
         if detail["alerts_truncated"]:
             gaps.append("alert_limit")
-        return dict(risk=detail["risk"], rules=tuple(sorted({a["rule"] for a in alerts})),
+        caveats = tuple(sorted({g for a in alerts for g in a.get("gaps", ())}))
+        confidence = min((a.get("confidence", "low") for a in alerts),
+                         key=("low", "medium", "high").index, default="low")
+        return dict(contradictions=caveats, confidence=confidence, risk=detail["risk"], rules=tuple(sorted({a["rule"] for a in alerts})),
                     gaps=tuple(gaps))
 
     def logs(state: State):
-        check()
+        reserve()
         rows = events.timeline(analyst, incident, limit=100)
         if len(rows) == 100:
-            check()
-            more = events.timeline(analyst, incident, limit=1, cursor=UUID(rows[-1]["event_id"]),
-                                   after=datetime.fromisoformat(rows[-1]["timestamp"]))
-            if more:
-                return dict(gaps=("timeline_limit",))
+            # Leave one read for final verification even after refinement.
+            return dict(gaps=("timeline_limit",))
         if not rows:
             return dict(gaps=("empty_timeline",))
         refs = tuple((UUID(row["event_id"]), row["fingerprint"]) for row in rows)
@@ -75,29 +119,177 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int) -> St
             raise ValueError("Duplicate evidence")
         return dict(references=refs, counts=dict(Counter(row["event_type"] for row in rows)))
 
+    def intelligence(state: State):
+        if engine is None:
+            return dict(context=(), rounds=0, limitation="knowledge_disabled")
+        families = {rule.split("-")[0] for rule in state["rules"]}
+        if len(families) != 1 or not families <= TOPICS.keys():
+            return dict(context=(), rounds=0, limitation="unsupported_topic")
+        source, primary, refinement, terms = TOPICS[families.pop()]
+        for attempt, query in enumerate((primary, refinement), 1):
+            if not events.assigned(analyst, incident):
+                raise PermissionError("Assignment revoked")
+            reserve()
+            try:
+                result = engine.search(analyst, query, source=source,
+                                       options=Options(top_k=3))
+            except (TimeoutError, ConnectionError):
+                if attempt == 2:
+                    return dict(context=(), rounds=attempt, limitation="retrieval_unavailable")
+                continue
+            matches = tuple(c for c in result.evidence if c.source == source and
+                            any(term in c.quote.casefold() for term in terms))
+            if matches:
+                return dict(context=matches, rounds=attempt, limitation="")
+        return dict(context=(), rounds=2, limitation="no_relevant_guidance")
+
+    def correlate(state: State):
+        gaps = state["gaps"]
+        if engine is not None and state["limitation"]:
+            gaps += (state["limitation"],)
+        if "password_reset" in state["contradictions"]:
+            gaps += ("possible_authorized_reset",)
+        return dict(gaps=gaps)
+
     def risk(state: State):
         check()
         return dict(severity=severity(state["risk"]))
 
     def verify(state: State):
+        context = state.get("context", ())
+        if context and not state["gaps"]:
+            reserve()
+            engine.validate(analyst, context)
         detail = snapshot()
         if not events.assigned(analyst, incident):
             raise PermissionError("Assignment revoked")
         check()
         if any(a["unavailable"] for a in detail["alerts"]):
-            return dict(gaps=("missing_evidence",), references=(), counts={}, review="escalate")
-        return dict(review="escalate" if state["gaps"] else "pending_review")
+            return dict(gaps=("missing_evidence",), references=(), counts={}, context=(), review="escalate")
+        return dict(context=() if state["gaps"] else context, review="escalate" if state["gaps"] else "pending_review")
+
+    def recommend(state: State):
+        # A policy review suggestion cannot grant access or change permissions.
+        if state["context"] and state["rules"] == ("ACCESS-1",):
+            return dict(actions=(dict(action="Review access permissions with the asset owner",
+                                      prerequisite="Confirm the applicable policy and account scope",
+                                      impact="Identify unexpected denials without changing access",
+                                      citation=str(state["context"][0].chunk_id)),))
+        return dict(actions=())
+
+    def render(state: State):
+        citations = tuple(dict(chunk_id=str(c.chunk_id), document_id=str(c.document_id),
+                               version=c.version, chunk_hash=c.chunk_hash,
+                               content_hash=c.content_hash, start=c.start, end=c.end)
+                          for c in state.get("context", ()))
+        report = dict(incident_id=str(incident), revision=revision, observed_facts=state.get("counts", {}),
+                      supporting_evidence=tuple((str(i), h) for i, h in state.get("references", ())), rules=state["rules"],
+                      risk_score=state["risk"], severity=state["severity"], confidence=state["confidence"],
+                      caveats=state["contradictions"], citations=citations, review_status=state["review"],
+                      limitations=state["gaps"] or ((state.get("limitation"),) if engine is None else ()),
+                      recommended_actions=state["actions"])
+        # Quotes are ephemeral. Only verified references leave this invocation.
+        return dict(report=report, context=())
 
     graph = StateGraph(State)
-    graph.add_node("supervisor", supervisor)
-    graph.add_node("logs", logs)
-    graph.add_node("risk", risk)
-    graph.add_node("verify", verify)
+    for fn in (supervisor, logs, intelligence, correlate, risk, verify, recommend, render):
+        graph.add_node(fn.__name__, measured(fn))
     graph.add_edge(START, "supervisor")
-    graph.add_conditional_edges("supervisor", lambda s: "risk" if s["gaps"] else "logs",
-                                {"logs": "logs", "risk": "risk"})
-    graph.add_edge("logs", "risk")
+    graph.add_conditional_edges("supervisor",
+                                lambda s: "risk" if s["gaps"] else ["logs", "intelligence"],
+                                ["risk", "logs", "intelligence"])
+    graph.add_edge(["logs", "intelligence"], "correlate")
+    graph.add_edge("correlate", "risk")
     graph.add_edge("risk", "verify")
-    graph.add_edge("verify", END)
+    graph.add_edge("verify", "recommend")
+    graph.add_edge("recommend", "render")
+    graph.add_edge("render", END)
     initial = State(run_id=uuid4(), incident_id=incident, revision=revision)
-    return graph.compile().invoke(initial, config={"recursion_limit": 6})
+    result = graph.compile().invoke(initial, config={"recursion_limit": 10})
+    check()
+    result["metrics"] = elapsed
+    return result
+
+
+class Reviews:
+    """Persist only a commitment to the draft. Rebuild it before every decision."""
+    def __init__(self, events: Events, engine: Retrieval):
+        if engine is None:
+            raise ValueError("Knowledge engine required")
+        self.events = events
+        self.engine = engine
+
+    def _draft(self, analyst, incident, revision):
+        result = preview(self.events, analyst, incident, revision, engine=self.engine)
+        raw = json.dumps(result["report"], sort_keys=True, separators=(",", ":"))
+        return result, sha256(raw.encode()).hexdigest()
+
+    def _guard(self, conn, analyst, incident, revision, report):
+        current = conn.execute("""SELECT revision FROM sentinel.episode
+            WHERE tenant_id=%s AND incident_id=%s AND analyst=%s FOR SHARE""",
+            (analyst.tenant, incident, analyst.actor)).fetchone()
+        if current != (revision,):
+            raise Stale()
+        for citation in report["citations"]:
+            row = conn.execute("""SELECT body FROM sentinel.knowledge_chunk
+                WHERE tenant_id=%s AND chunk_id=%s AND document_id=%s
+                  AND metadata->>'document_version'=%s AND metadata->>'content_hash'=%s""",
+                (analyst.tenant, UUID(citation["chunk_id"]), UUID(citation["document_id"]),
+                 citation["version"], citation["content_hash"])).fetchone()
+            if not row or sha256(row[0].encode()).hexdigest() != citation["chunk_hash"]:
+                raise Stale()
+        refs = report["supporting_evidence"]
+        if refs:
+            rows = conn.execute("""SELECT event_id,fingerprint FROM sentinel.observation
+                WHERE tenant_id=%s AND event_id=ANY(%s::uuid[])""",
+                (analyst.tenant, [UUID(i) for i, _ in refs])).fetchall()
+            if {(str(i), h) for i, h in rows} != set(refs):
+                raise Stale()
+
+    def start(self, analyst, incident, revision):
+        result, digest = self._draft(analyst, incident, revision)
+        with self.events.transaction(analyst, {"S"}) as conn:
+            self._guard(conn, analyst, incident, revision, result["report"])
+            conn.execute("""INSERT INTO sentinel.investigation_review
+                (tenant_id,run_id,incident_id,revision,actor_id,grant_version,digest)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                (analyst.tenant, result["run_id"], incident, revision, analyst.actor,
+                 analyst.version, digest))
+            history(conn, analyst, "review_started", {"run": str(result["run_id"])}, incident, revision)
+        return result
+
+    def resume(self, analyst, run_id: UUID, decision=None):
+        if decision not in (None, "approve", "reject", "escalate", "reinvestigate"):
+            raise ValueError("Unknown disposition")
+        key = (analyst.tenant, run_id, analyst.actor, analyst.version)
+        with self.events.transaction(analyst, {"S"}) as conn:
+            row = conn.execute("""SELECT incident_id,revision,digest FROM sentinel.investigation_review
+                WHERE tenant_id=%s AND run_id=%s AND actor_id=%s AND grant_version=%s""", key).fetchone()
+            if not row:
+                raise LookupError()
+        incident, revision, expected = row
+        result, digest = self._draft(analyst, incident, revision)
+        if digest != expected:
+            raise Stale()
+        if decision == "approve" and result["review"] != "pending_review":
+            raise Conflict()
+        with self.events.transaction(analyst, {"S"}) as conn:
+            self._guard(conn, analyst, incident, revision, result["report"])
+            # Events.transaction holds the tenant advisory lock. FOR UPDATE
+            # would hide completed rows under the decide_once update policy.
+            row = conn.execute("""SELECT decision FROM sentinel.investigation_review
+                WHERE tenant_id=%s AND run_id=%s AND actor_id=%s AND grant_version=%s""",
+                key).fetchone()
+            if not row:
+                raise Stale()
+            if decision and row[0] and row[0] != decision:
+                raise Conflict()
+            if decision and not row[0]:
+                changed = conn.execute("""UPDATE sentinel.investigation_review SET decision=%s
+                    WHERE tenant_id=%s AND run_id=%s AND actor_id=%s AND grant_version=%s""",
+                    (decision, *key))
+                if changed.rowcount != 1:
+                    raise Conflict()
+                history(conn, analyst, "review_decided", {"run": str(run_id), "decision": decision},
+                        incident, revision)
+        return dict(run_id=str(run_id), report=result["report"], decision=decision or row[0])
