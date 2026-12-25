@@ -1,6 +1,220 @@
 # SentinelAI implementation progress
 
-## Latest checkpoint — 25 December 2026
+## Phase 2 started by explicit instruction — 25 December 2026
+
+Module 2.1 is in progress. This entry supersedes earlier phase status lines.
+Phase 1 sign-off remains open. Keep the Keycloak trial isolated and resolve
+remaining scanner findings and classifier false positives before promotion.
+No Docker or model verification is implied by the offline tests below.
+
+- [x] Internal Enterprise ATT&CK STIX 2.1 staging in app/ingestion/__init__.py
+  and app/ingestion/attack.py. Check tenant and importer grant twice, trusted
+  source, revision format, SHA-256, byte limit, scanner decision, technique
+  references, timestamps, duplicate IDs and guardrails. Return a whole pending
+  batch with empty ACLs and withdrawal IDs or raise Quarantined. README updated.
+- [x] tests/unit/test_attack_import.py adds 21 synthetic cases. Scanner, grant
+  lookup, audit and model callbacks simulated. Full pytest run passed 147 tests
+  and 13 subtests in 18.75s, zero failures/skips, one TestClient warning.
+- [ ] Next verify against an independently approved Enterprise snapshot with
+  a pinned revision and digest and an operational scanner. Strict field limits
+  and guardrails may reject genuine records. JSON is parsed in memory, so
+  isolate the worker with resource limits before accepting external files.
+- [ ] Add persistent quarantine, tenant-scoped version history, review,
+  withdrawal enforcement, audit integration and incremental scheduling.
+- [ ] Add NVD, KEV, OWASP, Sigma and approved private document adapters.
+- [ ] Verify authorized chunking, dense and sparse indexing, Qdrant hybrid
+  retrieval, reranking, citations, guardrails and RAG evaluation.
+
+Local develop at ca572a5. Git staging dry run failed creating .git/index.lock
+with Permission denied. Phase 1 edits and Phase 2 work remain uncommitted.
+Review and commit separately from a writable checkout before pushing.
+
+## Phase 1 Temurin trial results — 25 December 2026
+
+Owner scanned PostgreSQL cfb490f7e467 (PASS) and Keycloak 0396bc662bf1
+using Temurin digest 24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7.
+Same-image HTTPS login, two tenants, callback replay, CSRF, revocation,
+logout and denial audit passed. The readiness failure was the deliberate
+writer outage. The scanner still returned REVIEW. Keycloak findings went
+from 1 critical / 15 high / 18 medium / 6 low to 0 / 1 / 47 / 6.
+Do not promote the trial. Scout listed CVE-2026-150246 in Ubuntu shadow
+with fix 1:4.13+dfsg1-4ubuntu3.4. Ubuntu updates cannot patch bundled Java jars.
+
+scripts/verify_compose.py now pins the tested JRE digest and supports
+--patched-java. tests/unit/test_compose.py exercises isolated patching,
+digest verification and cleanup with mock Docker. The full suite passed
+126 tests and 13 subtests, zero failures/skips in 17.31 seconds with one
+TestClient deprecation warning. git diff --check passed. Agent live attempt
+failed at Docker Buildx lock access. Next run the patched trial from the
+owner shell and compare both scanner and identity results. No automatic
+deployment. Git index writes blocked, local changes on develop ca572a5.
+Phase 1 remains open and Phase 2 is closed.
+
+## Phase 1 runtime verification — 25 December 2026
+
+Owner scan confirmed the rebuilt PostgreSQL runtime 758840f8c528 passed
+with no vulnerable packages detected among 62 indexed. Earlier 66 findings
+were in the prior runtime. This result does not cover the upstream base.
+Compose health and tenant isolation passed. Keycloak 37619c4be8b7 still
+reported 40 findings across 11 packages, 1 critical, 15 high, 18 medium,
+6 low. The critical finding was SQLite CVE-2026-51302. Scout reported
+temporary archive cleanup warnings on Windows. Project cleanup completed.
+
+scripts/verify_compose.py now supports --trial-java for an isolated
+digest-resolved Temurin 21 runtime comparison. scripts/verify_identity.py
+can test the exact optimized candidate ID. tests/unit/test_compose.py
+checks the real Compose configuration with simulated build, scan and login,
+including rejection of unexpected registry references. Full pytest passed
+124 tests and 13 subtests, zero failures or skips in 10.85 seconds with
+one TestClient warning. git diff --check passed. Trial pull failed here
+because the Docker credential helper denied access. Next run the trial in
+the owner shell. No runtime replacement selected. The bundled Java telemetry
+finding is not fixed by changing the OS. AI review and Git checkpoint remain
+open. Local develop base ca572a5, index writes denied. Phase 2 closed.
+
+## Phase 1 offline comparison and runtime layer review — 25 December 2026
+
+Owner and agent independently reproduced 26/39 baseline, 27/39 incident
+prefix and 24/39 evidence framing. All three had zero original probe errors.
+Cached weights, tokenizers and labels now support fully offline evaluation.
+scripts/verify_policy.py adds an experimental incident task format. It scored
+38/39 with the real local models, missing benign secret-04. It passed 12/12
+original classifier probes and 11/12 new probes (one false positive on
+transfer-07 and no false negatives). The 39 cases informed selection and
+are not independent generalization evidence. A separate exploratory
+summarization format allowed injection-03 and was discarded. No promotion.
+
+Both services reached healthy. Scout located both PostgreSQL Go findings
+groups at /usr/local/bin/gosu despite removal in a later layer. The new
+Dockerfile copies the merged filesystem into a scratch final stage, restores
+the data directory setting, non-root user, entrypoint and shutdown signal,
+and checks binary absence. The prior 66 PostgreSQL and 40 Keycloak findings
+remain unresolved until verified. Run scripts.verify_compose --scan on the
+owner machine. Local Buildx lock and engine access denied. No model rerun
+needed. tests/unit/test_compose.py and test_policy_evaluation.py expanded.
+Isolated pytest passed 122 tests and 13 subtests with one TestClient warning
+and ignored pyreadline3 cleanup error. git diff --check passed. Local edits
+on develop ca572a5 remain uncommitted. Phase 1 open, Phase 2 closed.
+
+## Phase 1 owner runtime scan and comparison — 25 December 2026
+
+Both services reached healthy and the SQL isolation check allowed scanning
+to proceed. Runtime PostgreSQL still had 66 findings and Keycloak 40.
+Removing gosu did not lower the reported count. No clearance. Added Scout
+--locations to identify the affected files and layers before further edits.
+Owner baseline 26/39 and incident prefix 27/39, both with zero errors on
+the 12 separate classifier probes. The prefix still blocked eight masks
+and two benign cases. Name and address failed exact redaction. No promotion.
+
+LocalDetector now coalesces consecutive flagged words separated only by
+spaces or tabs, preserving line breaks, punctuation and unflagged words.
+This corrects repeated masking but live causes of the two misses remain
+unconfirmed. Added a second experimental framing for comparison only.
+Extended the optional weight cache with verified tokenizers and label
+mappings. An initial regression caught a cache filename mismatch, now fixed.
+Final isolated pytest passed 122 tests and 13 subtests in 14.96 seconds,
+zero failures or skips. TestClient deprecation and ignored pyreadline3
+cleanup warning remain. Rules-only 29/29. Existing cache has weights only.
+Next owner checks are verify_policy --download --cache to complete the
+cache and verify_compose --scan to obtain package locations. Agent shell
+still lacks download, Docker and Git staging access. Develop ca572a5 with
+local changes. No Phase 2 work.
+
+## Phase 1 remediation checkpoint — 25 December 2026
+
+Owner run supersedes the previous dependency findings. All 50 releases
+checked, wheel verification and PyPI advisory check passed. Runtime check
+matched 5,699 installed files. Confirmed requirements-win-py313.lock contains
+exactly 50 matching pins with SHA-256 hashes. Local pip check passed.
+
+Base scans still reported 66 PostgreSQL findings and 40 Keycloak findings.
+The latter lists 39 without fixes. infrastructure/postgres/Dockerfile removes
+the privilege switch helper from the non-root Compose runtime. verify_compose
+--scan checks both built images. Base scans are retained. No runtime clearance
+yet. Buildx lock and engine pipe denied locally. Keycloak needs upstream
+remediation or a separately verified replacement.
+
+The owner reproduced 26/39, all 13 failures attributed to the injection
+model (10 post-mask, 3 input). verify_policy now compares a contextual
+candidate against the baseline with separate injection/jailbreak probes.
+No automatic substitution, changed thresholds or case exemptions. Optional
+verified caching added to the three candidate loaders. Local download failed
+with ConnectError. Next run verify_policy --download --cache and verify_compose
+--scan with the owner venv. Preserve findings for review.
+
+Pytest on upgraded packages passed 120 tests and 13 subtests in 24.04s,
+zero failed or skipped, one TestClient warning and an ignored pyreadline3
+cleanup error. Cache, comparison and scan-control tests use fixtures.
+Lock consistency, targeted credential scan and git diff --check passed.
+Local edits remain uncommitted on develop ca572a5 due to index.lock access.
+Phase 1 is open and Phase 2 has not started.
+
+## Owner scan and policy-v2 results — 25 December 2026
+
+Phase 1 blocked. The owner checked 50/50 PyPI releases. Seven advisory IDs
+were reported for cryptography 48.0.0 and two for opentelemetry-api 1.35.0.
+Advisory IDs may overlap. No lock generated. Candidate pins in pyproject.toml
+and infrastructure/constraints-win-py313.txt are cryptography 51.0.1,
+OpenTelemetry API/SDK 1.46.2 and semantic conventions 0.67b2. These are
+unverified candidates. Local pip saw no available cryptography releases.
+Resolve in isolation, rerun pip check, pytest, verify_runtime, verify_identity
+and verify_supply_chain before accepting the new environment.
+
+PostgreSQL base reported 66 findings (4 critical, 33 high, 26 medium, 3 low).
+Keycloak output included INCOMPLETE during indexing and a subsequent summary
+of 40 (1 critical, 15 high, 18 medium, 6 low). Confirm the exit status.
+The scanner now allows 900 seconds and distinguishes timeout. No image
+digest was changed. Review replacement builds and rescan before promotion.
+
+Live combined policy-v2 scored 26/39. All ten single-value masked cases
+were blocked. Three benign cases were changed or blocked (secret-02,
+secret-04 and injection-02). No unsafe release was reported in this sample.
+scripts/verify_policy.py adds content-free diagnostics for detector decisions
+before and after masking. No threshold changes. Rerun with --download to
+locate the false positives. tests/unit/test_policy_evaluation.py verifies
+stage attribution. On the original venv pytest passed 117 tests, 13 subtests,
+zero failures or skips, one TestClient deprecation warning in 23.91s.
+Offline rules passed 29/29. Local changes remain uncommitted on develop.
+
+## Phase 1.8–1.10 policy evaluation follow-up
+
+Policy-v2 adds 39 synthetic cases in app/evaluation/guardrail_cases.py.
+scripts/verify_policy.py runs the shared inspection pipeline. The reusable
+loader in scripts/verify_pii.py keeps its digest and label checks. See README.md
+for the scoring rules. tests/unit/test_policy_evaluation.py checks disjoint
+samples, incomplete masking, overblocking, unsafe release, anonymous diagnostics
+and invalidation on detector failure. No deployment controls changed.
+
+Offline rules with simulated negative classifiers passed 29/29. No live
+model result is available for this dataset. Live download failed with
+ConnectError. Full isolated pytest passed 116 tests and 13 subtests in
+20.09 seconds, zero failures or skips and one TestClient deprecation warning.
+The supply-chain retry also remained incomplete at PyPI and both Docker images.
+Next run scripts.verify_supply_chain and scripts.verify_policy --download
+using the owner venv. Review findings before committing. Git index creation
+remains denied here. Local edits are based on verified develop ca572a5.
+Phase 1 remains open and Phase 2 has not started.
+
+## Phase 1 verification follow-up — 25 December 2026
+
+Verified the owner push to Raghav1005/SentinalAI develop through GitHub.
+Remote and local HEAD matched ca572a5c29274aefd37e2a9ad771cce6d7864f23,
+tree c3fd20ca1e45dd41643cd7f42989eb61faeb58d4. The checkout was clean
+before this follow-up. No main merge.
+
+Added scripts/verify_supply_chain.py, tests/unit/test_supply_chain.py,
+README instructions and a direct packaging test dependency already present
+in the Windows constraints. The local suite passed 111 tests and 13 subtests
+with no skips or failures in 10.20 seconds. One HTTPX TestClient deprecation
+warning and an ignored pyreadline3 shutdown error occurred. Scan behavior
+tests use simulated responses. Live verification reported INCOMPLETE for
+PyPI (DNS failure) and both local base images (Docker pipe denied). Scout
+v1.21.0 is installed. No wheel lock was produced and no CVE clearance is
+claimed. Next run the supply chain check in the owner shell. Review findings,
+the optimized image and independent safety evaluation before sign-off.
+Changes after ca572a5 are local only. Phase 2 remains closed.
+
+## Previous checkpoint — 25 December 2026
 
 Phase 1 remains open. The owner reports success for the isolated install,
 dependency check, pytest and real FastAPI HTTPS / Keycloak / PostgreSQL

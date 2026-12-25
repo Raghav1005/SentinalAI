@@ -104,10 +104,14 @@ class LocalDetector:
                 while end < len(text) and text[end].isalnum():
                     end += 1
                 spans.append((start,end))
+        # Consecutive flagged tokens form one masked run. Preserve punctuation,
+        # line breaks and every unflagged word between separate runs.
         parts, cursor = [], 0
         for start,end in sorted(spans):
             if start >= cursor:
-                parts.extend((text[cursor:start], "[REDACTED]"))
+                gap = text[cursor:start]
+                if not parts or gap.strip(" \t"):
+                    parts.extend((gap, "[REDACTED]"))
             cursor = max(cursor,end)
         return "".join(parts)+text[cursor:]
 

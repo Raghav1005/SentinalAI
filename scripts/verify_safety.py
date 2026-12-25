@@ -11,7 +11,7 @@ import httpx
 from app.evaluation.runner import evaluate
 from app.guardrails.local import DetectorSpec, LocalDetector
 from app.guardrails.pipeline import INSTRUCTION, normalized_text, toxic_content
-from scripts.verify_pii import fetch
+from scripts.verify_pii import cached_weight, config_labels, fetch
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ CASES = {
 }
 
 
-def load_candidate(client, directory: Path, candidate: Candidate):
+def load_candidate(client, directory: Path, candidate: Candidate, *, cache=None):
     prefix = candidate.model.rpartition("/")[0]
     tokenizer = f"{prefix}/tokenizer.json" if prefix else "tokenizer.json"
     files = {"config.json": 100_000, tokenizer: 12_000_000, candidate.model: candidate.limit}
@@ -78,14 +78,15 @@ def load_candidate(client, directory: Path, candidate: Candidate):
         return fetch(client, name, directory/Path(name).name, repo=candidate.repo,
                      revision=candidate.revision, files=files)
 
-    download("config.json")
-    labels = json.loads((directory/"config.json").read_text(encoding="utf-8"))["id2label"]
+    labels = config_labels(directory, cache, candidate.revision, lambda: download("config.json"))
     if labels != {str(i): label for i, label in enumerate(candidate.labels)}:
         raise ValueError("Label mapping mismatch")
-    tok_hash = download(tokenizer)
+    tok_hash = cached_weight(cache, directory/"tokenizer.json", candidate.tokenizer_digest,
+                             files[tokenizer], lambda: download(tokenizer))
     if tok_hash != candidate.tokenizer_digest:
         raise ValueError("Tokenizer digest mismatch")
-    if download(candidate.model) != candidate.digest:
+    if cached_weight(cache, directory/Path(candidate.model).name, candidate.digest,
+                     candidate.limit, lambda: download(candidate.model)) != candidate.digest:
         raise ValueError("Model digest mismatch")
     return LocalDetector(DetectorSpec(directory/Path(candidate.model).name,candidate.digest,
         directory/"tokenizer.json",tok_hash,candidate.labels,candidate.labels[0],0.5,256))

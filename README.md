@@ -1,6 +1,16 @@
 # SentinelAI
 
-Phase 1 is under development. See IMPLEMENTATION_PROGRESS.md for verification limits.
+Phase 2 offline ingestion has started. Phase 1 sign-off remains open.
+See IMPLEMENTATION_PROGRESS.md for verification limits.
+
+Run `python -m pytest -q tests/unit/test_attack_import.py` for the offline
+Enterprise ATT&CK staging tests. The internal `app.ingestion.attack.stage`
+function accepts bytes only from a trusted caller responsible for quarantine
+storage, independent snapshot approval, current grants, malware scanning,
+local guardrails and durable audit. Never generate the expected digest from
+the incoming file. A successful batch is pending review with empty access
+lists. No upload route, publication or search is enabled.
+
 The FastAPI factory is app.api.create_app. Direct loopback HTTPS only. Browser routes
 deny login by default. Pass database_ca as an absolute path to the trusted PostgreSQL
 CA file to select the Keycloak and PostgreSQL adapter. See SECURITY.md.
@@ -8,6 +18,56 @@ Do not expose it, trust forwarded headers or enable server access logs containin
 GET /ready returns 503 unless the production-style identity adapter is configured,
 Keycloak discovery matches its pinned endpoints and the database checks pass.
 This probe covers the identity API only.
+
+### Runtime image review
+
+Run `python -m scripts.verify_compose --patched-java` for the updated trial.
+It builds the pinned Java base with signed Ubuntu package updates in an
+isolated build using only Dockerfile input. It checks that login and passwd
+reach the Scout-reported shadow fix version, then uses a temporary image
+tag in the network-disabled Keycloak build. It checks image identity before
+removing its own tag. This experimental upgrade depends on repository
+state and must be frozen and reviewed before deployment. Network access
+to Ubuntu package repositories is needed during the base build.
+
+For the original unpatched Keycloak packaging trial run
+`python -m scripts.verify_compose --trial-java` with loopback ports 8443
+and 9443 free. Both trials require those ports. The original trial pulls
+eclipse-temurin:21.0.13.1_2-jre-noble by the previously verified digest in a temporary build
+context. Only the optimized /opt/keycloak tree is copied from the existing
+Keycloak build. This is a custom runtime, not the upstream container.
+The existing Compose definition stays unchanged. The runner scans both
+runtime images and tests the same candidate Keycloak image with the disposable
+HTTPS identity fixture. A passing login test does not clear scanner findings.
+The trial does not replace bundled Java libraries or promote the image.
+Record the printed digest and findings before considering any change.
+
+Run `python -m scripts.verify_compose --scan` to build both services offline
+from their pinned bases, exercise health and isolation, and scan the running
+image IDs before teardown. The PostgreSQL derivative removes gosu because
+the service starts as postgres. It copies the resulting filesystem into a
+new final stage to avoid retaining the original binary in a lower layer.
+Verify the runtime results separately from
+base findings. Keycloak still uses its upstream OS and dependencies. Scanner
+findings and incomplete scans return nonzero. The ordinary Compose check
+does not include a vulnerability scan.
+
+### Dependency and base image review
+
+From the isolated Windows x64 Python 3.13 environment run
+`python -m scripts.verify_supply_chain`. This contacts the PyPI release
+API for the public dependencies and runs Docker Scout on the local pinned
+PostgreSQL and Keycloak base images. Scout may require Docker sign-in.
+The optimized Keycloak build and application source are outside this scan.
+No models are downloaded. If no Python advisories are reported and metadata
+is complete, pip downloads the pinned wheels into a temporary directory
+to verify the package hashes. Only after successful verification does the
+runner create infrastructure/requirements-win-py313.lock. Review this file
+before committing it. An existing different lock is never overwritten.
+The local project itself is excluded. Install locked packages using
+`python -m pip install --require-hashes -r infrastructure/requirements-win-py313.lock`.
+An image finding can still fail the overall check after the lock is created.
+REVIEW identifies findings and INCOMPLETE indicates missing scan evidence.
 
 ### Combined live verification
 
@@ -28,6 +88,39 @@ disposable project, its local build and volume. On startup failure the runner
 classifies recent service logs before cleanup without printing raw log contents.
 It does not verify the application container
 or the imported realm. The live identity check above covers realm behavior.
+
+### Synthetic policy-v2 checks
+
+Use `python -m scripts.verify_policy --download --cache` to compare the original
+classifier against three experimental context formats. All four run
+on the same 39 cases plus 12 standalone injection and jailbreak probes.
+Another 12 probes measure performance on separate examples after selection.
+These are synthetic classifier checks, not a deployment approval.
+The comparison remains at REVIEW on any miss in any mode. It does not
+change live decisions. The optional ignored .models directory keeps public
+ONNX weights by SHA-256. Reuse verifies each copy and rejects changed bytes.
+The first run after the cache upgrade also stores pinned tokenizers and
+validated label mappings. Use `python -m scripts.verify_policy --cache`
+thereafter for an offline run. Keep the original samples and expected
+outputs fixed. Never select a format solely on the basis of these probes.
+
+Run `python -m scripts.verify_policy` for 29 offline cases with simulated
+negative model decisions. Run `python -m scripts.verify_policy --download`
+for all 39 cases with the three pinned local CPU models. Each live run
+downloads roughly 800 MB to temporary storage. Only model files and metadata
+are requested. The same injection classifier serves both instruction checks.
+This exercises the combined inspection pipeline without calling an LLM.
+
+The cases are distinct from the original model smoke probes. They are
+synthetic and have not undergone independent human review. Positive cases
+require the exact prescribed mask or a denial as labeled. On negative cases
+the full text must stay unchanged. Category metrics measure these policy
+decisions. A denied mask request counts as incorrect redaction, even when
+no information escaped. Reports include case IDs and reasons without samples.
+Defects include a diagnostic for a positive model decision on input or
+after masking. Other labels identify a possible stage, not a proven cause.
+Detector exceptions invalidate the run. Only the live mode evaluates names
+and street addresses. Do not compare the two totals as an accuracy gain.
 
 ### Offline rule checks
 

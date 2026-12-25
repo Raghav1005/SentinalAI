@@ -53,6 +53,16 @@ class DetectorTests(TestCase):
             LocalDetector(self.spec).detect("user user user user Alice")
         self.session.run.assert_not_called()
 
+    def test_single_mask_for_contiguous_words_only(self):
+        detector = LocalDetector(self.spec)
+        flagged, safe = [9., 0.], [0., 9.]
+        self.session.run.return_value = [self.np.array([[flagged, flagged]])]
+        self.assertEqual(detector.redact("Alice Smith"), "[REDACTED]")
+        self.assertEqual(detector.redact("Alice\nSmith"), "[REDACTED]\n[REDACTED]")
+        self.session.run.return_value = [self.np.array([[flagged, safe, flagged]])]
+        self.assertEqual(detector.redact("Alice and Smith"), "[REDACTED] and [REDACTED]")
+        self.assertEqual(detector.redact("Alice, Smith"), "[REDACTED], [REDACTED]")
+
     def test_invalid_output_denied(self):
         detector = LocalDetector(self.spec)
         for output in ([[0.,float("nan")]],[[0.,1.,2.]],[[float("inf"),0.]]):

@@ -60,10 +60,10 @@ def database(root, ref):
         '-c ssl_key_file=/tmp/db.key -c log_statement=none')
 
 
-def keycloak(root, ref):
+def keycloak(root, ref, *, optimized=False):
     return service("--memory=1536m","--user","1000:0","-p","127.0.0.1:8443:8443",
         "--mount",f"type=bind,src={root/'idp'},dst=/opt/keycloak/data/import,readonly",
-        ref,"start","--import-realm","--hostname="+IDP_ORIGIN,"--http-enabled=false",
+        ref,"start",*(["--optimized"] if optimized else []),"--import-realm","--hostname="+IDP_ORIGIN,"--http-enabled=false",
         "--https-certificate-file=/opt/keycloak/data/import/tls.crt",
         "--https-certificate-key-file=/opt/keycloak/data/import/tls.key")
 
@@ -226,14 +226,16 @@ def exercise(root, cid, port, users, grants, ctx):
     """)
 
 
-def verify():
+def verify(*, candidate=None):
+    if candidate is not None:
+        require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}", candidate), "Invalid candidate ID")
     pg = image("postgres","16-alpine")
-    kc = image("quay.io/keycloak/keycloak","26.8.4")
+    kc = candidate or image("quay.io/keycloak/keycloak","26.8.4")
     with TemporaryDirectory(prefix="sentinel-check-") as path:
         root = Path(path)
         users, grants = provision(root)
         ctx = ssl.create_default_context(cafile=root/"idp"/"tls.crt")
-        with database(root,pg) as cid, keycloak(root,kc):
+        with database(root,pg) as cid, keycloak(root,kc,optimized=candidate is not None):
             print("Applying migrations and provisioning synthetic grants",flush=True)
             port = seed(cid,root,grants)
             print("Waiting for Keycloak HTTPS discovery",flush=True)

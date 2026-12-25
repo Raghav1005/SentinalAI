@@ -68,20 +68,89 @@ def measure(detector, *, combined=False):
     return scores
 
 
-def verify(folder, client):
-    hashes = {name:fetch(client,name,folder/name) for name in FILES}
+def cached_weight(cache, target, expected, limit, download):
+    """Cache pinned model and tokenizer bytes, checking every reuse."""
+    from hashlib import file_digest
+    from shutil import copyfileobj
+    if cache is None:
+        return download()
+    cache.mkdir(mode=0o700, exist_ok=True)
+    saved = cache/(expected + (".json" if target.suffix == ".json" else ".onnx"))
+    if cache.is_symlink() or cache.is_junction() or saved.is_symlink():
+        raise ValueError("Unsafe model cache")
+    if saved.exists():
+        if not saved.is_file() or saved.stat().st_size > limit:
+            raise ValueError("Invalid model cache")
+        with saved.open("rb") as src, target.open("xb") as dst:
+            remaining = limit
+            while chunk := src.read(min(65536, remaining+1)):
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise ValueError("Oversized cached artifact")
+                dst.write(chunk)
+        with target.open("rb") as src:
+            digest = file_digest(src, "sha256").hexdigest()
+        if digest != expected:
+            raise ValueError("Cached model digest mismatch")
+        return digest
+    digest = download()
+    if digest != expected:
+        raise ValueError("Model digest mismatch")
+    with TemporaryDirectory(dir=cache) as staging:
+        candidate = Path(staging)/saved.name
+        with target.open("rb") as src, candidate.open("xb") as dst:
+            copyfileobj(src, dst)
+        candidate.replace(saved)
+    return digest
+
+
+def config_labels(folder, cache, revision, download):
+    """Only the validated label mapping is used, never executable model config."""
+    path = folder/"config.json"
+    if cache is None:
+        download()
+    else:
+        cache.mkdir(mode=0o700, exist_ok=True)
+        cached = cache/(revision + ".labels.json")
+        if cache.is_symlink() or cache.is_junction() or cached.is_symlink():
+            raise ValueError("Unsafe config cache")
+        if cached.exists():
+            if not cached.is_file() or cached.stat().st_size > 100_000:
+                raise ValueError("Unsafe config size")
+            return json.loads(cached.read_text(encoding="utf-8"))
+        download()
+    labels = json.loads(path.read_text(encoding="utf-8"))["id2label"]
+    if cache is not None:
+        with cached.open("x", encoding="utf-8") as output:
+            json.dump(labels, output)
+    return labels
+
+
+def load_pii(folder, client, *, cache=None):
+    def get(name):
+        if name == "model.quant.onnx":
+            return cached_weight(cache, folder/name, MODEL_HASH, FILES[name],
+                                 lambda: fetch(client, name, folder/name))
+        return cached_weight(cache, folder/name, TOKENIZER_HASH, FILES[name],
+                             lambda: fetch(client, name, folder/name))
+    hashes = {name:get(name) for name in FILES if name != "config.json"}
     if hashes["model.quant.onnx"] != MODEL_HASH:
         raise ValueError("Unexpected ONNX hash")
     if hashes["tokenizer.json"] != TOKENIZER_HASH:
         raise ValueError("Unexpected tokenizer hash")
-    config = json.loads((folder/"config.json").read_text(encoding="utf-8"))
-    labels = tuple(config["id2label"][str(i)] for i in range(51))
+    mapping = config_labels(folder, cache, REVISION,
+                            lambda: fetch(client, "config.json", folder/"config.json"))
+    labels = tuple(mapping[str(i)] for i in range(51))
     if labels[0] != "O" or labels[31] != "B-PERSON" or labels[9] != "B-EMAIL_ADDRESS":
         raise ValueError("Unexpected label schema")
     print("PII evaluation candidate",REVISION)
     print("Tokenizer SHA-256",hashes["tokenizer.json"])
-    detector = LocalDetector(DetectorSpec(folder/"model.quant.onnx",MODEL_HASH,
+    return LocalDetector(DetectorSpec(folder/"model.quant.onnx",MODEL_HASH,
         folder/"tokenizer.json",TOKENIZER_HASH,labels,"O",0.5,256))
+
+
+def verify(folder, client):
+    detector = load_pii(folder, client)
     results = {"model_only":measure(detector), "rules_plus_model":measure(detector,combined=True)}
     print(json.dumps(results,indent=2))
     for name, scores in results.items():
