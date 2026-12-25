@@ -14,6 +14,7 @@ from app.events.service import Conflict, Limited, Stale, bind, history
 from app.investigation import Reviews, preview
 from app.policy import Grant
 from app.progress import Progress
+from app.review_access import Notes, publish, summary
 
 
 def fingerprint(report):
@@ -192,7 +193,22 @@ class Runs:
             digest = keyed(self.events.secret, "cancel", actor.version, str(run))
             return self.events._command(conn, actor, command, digest, cancel)
 
-    def report(self, actor, run, revision=None, command=None, decision=None):
+    def released(self, actor, incident, *, before=None, cursor=None):
+        if (before is None) != (cursor is None) or (before is not None and before.tzinfo is None):
+            raise ValueError("Invalid cursor")
+        with self.events.transaction(actor, {"V"}) as conn:
+            rows = conn.execute("""SELECT run_id,draft_time FROM sentinel.report_release
+                WHERE tenant_id=%s AND incident_id=%s AND viewer=%s AND viewer_version=%s
+                AND (%s::timestamptz IS NULL OR (draft_time,run_id)<(%s,%s::uuid))
+                ORDER BY draft_time DESC,run_id DESC LIMIT 50""",
+                (actor.tenant, incident, actor.actor, actor.version, before, before, cursor)).fetchall()
+            return [dict(report_id=str(i), draft_time=stamp.isoformat()) for i, stamp in rows]
+
+    def report(self, actor, run, revision=None, command=None, decision=None, note=None):
+        if actor.role == "V" and decision is None and command is None and note is None:
+            return summary(self.events, actor, run)
+        if note is not None and (decision is None or decision == "publish"):
+            raise ValueError("Unexpected note")
         with self.events.transaction(actor, {"S"}) as conn:
             state, current, incident = self._job(conn, actor, run)
             if state != "ready":
@@ -206,14 +222,24 @@ class Runs:
                 raise Stale()
             report, _, prior = row
             self.reviews._guard(conn, actor, incident, current, report)
+            notes = Notes(self.events.secret, actor, run, current, getattr(self.reviews.engine, "pipeline", None))
             if decision is None:
-                return dict(report=report, decision=prior, revision=current)
-            if revision is None or decision not in ("approve", "reject", "escalate", "request_investigation"):
+                return dict(report=report, decision=prior, revision=current, notes=notes.read(conn))
+            if revision is None or decision not in ("approve", "reject", "escalate", "request_investigation", "note", "publish"):
                 raise ValueError("Invalid review")
 
             def decide():
+                if decision == "publish":
+                    if prior != "approve":
+                        raise Conflict()
+                    return publish(conn, actor, run, incident, current)
                 if prior or (decision == "approve" and report["review_status"] != "pending_review"):
                     raise Conflict()
+                if note is not None or decision == "note":
+                    note_id = notes.append(conn, note)
+                    history(conn, actor, "review_note", {"run": str(run), "note_id": note_id}, incident, current)
+                    if decision == "note":
+                        return dict(revision=current, note_id=note_id)
                 value = "reinvestigate" if decision == "request_investigation" else decision
                 changed = conn.execute("""UPDATE sentinel.investigation_review SET decision=%s
                     WHERE tenant_id=%s AND run_id=%s AND decision IS NULL""", (value, actor.tenant, run))
@@ -225,5 +251,8 @@ class Runs:
                 history(conn, actor, "review_decided", dict(run=str(run), decision=value), incident, current)
                 return dict(decision=value, revision=current, follow_up_id=child)
 
-            digest = keyed(self.events.secret, "review", actor.version, str(run), current, decision)
+            fields = (actor.version, str(run), current, decision)
+            if note is not None:
+                fields += (note,)
+            digest = keyed(self.events.secret, "review", *fields)
             return self.events._command(conn, actor, command, digest, decide)

@@ -190,7 +190,11 @@ def browser_check(root, users, port, factory, actors):
     service = Events(factory, worker, Context(admin.tenant, changes={}), token_bytes(32), scan_public_json)
     from app.runs import Runs, Reviews
     # Deliberately simulate unavailable guidance for the HTTPS escalation path.
-    empty = SimpleNamespace(search=lambda *a, **kw: SimpleNamespace(evidence=()))
+    from app.guardrails.pipeline import Pipeline
+    def clean(_):
+        return False
+    fixture_pipeline = Pipeline(anonymize=str, injection=clean, jailbreak=clean, toxicity=clean, secrets=clean)
+    empty = SimpleNamespace(search=lambda *a, **kw: SimpleNamespace(evidence=()), pipeline=fixture_pipeline)
     runs = Runs(Reviews(service, empty))
     endpoints = EventEndpoints(service, {sha256(secret.encode()).hexdigest(): source}, runs=runs)
     iid = root/"event-keycloak.id"
@@ -255,6 +259,20 @@ def browser_check(root, users, port, factory, actors):
         def decide(value, key):
             return api.post(report + "/reviews", headers=headers | {"Idempotency-Key": str(key)},
                             json={"decision": value})
+        note_headers = headers | {"Idempotency-Key": str(uuid4())}
+        note = dict(decision="note", note="Confirm change ticket with owner.")
+        endpoint = report + "/reviews"
+        require(api.post(endpoint, headers=version, json=note).status_code == 403, "Note CSRF")
+        saved = api.post(endpoint, headers=note_headers, json=note)
+        require(saved.status_code == 201 and api.post(endpoint, headers=note_headers, json=note).json()
+                == saved.json(), "Note replay")
+        require(api.get(report).json()["notes"][0]["text"] == note["note"], "Note read")
+        blocked = api.post(endpoint, headers=headers | {"Idempotency-Key": str(uuid4())},
+                           json={"decision":"note", "note":"person@example.com"})
+        require(blocked.status_code == 403 and "person@" not in blocked.text, "Sensitive note")
+        require(api.post(report+"/publish", headers=headers | {"Idempotency-Key": str(uuid4())}).status_code
+                == 409, "Unapproved publication")
+        print("PASS HTTPS private notes, CSRF, sensitive input denial and release gate", flush=True)
         require(decide("approve", uuid4()).status_code == 409, "Unsupported approval")
         key = uuid4()
         child = decide("request_investigation", key)
@@ -290,7 +308,7 @@ def main():
             grants[idx] = (user["id"], *grants[idx][1:])
         with database(root, image("postgres", "16-alpine")) as cid:
             port = seed(cid, root, grants)
-            for number in range(4, 12):
+            for number in range(4, 13):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             config = SimpleNamespace(db_host="127.0.0.1",
@@ -299,7 +317,7 @@ def main():
             check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
-    print("PASS migrations 001-011 and isolated PostgreSQL cleanup")
+    print("PASS migrations 001-012 and isolated PostgreSQL cleanup")
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ def evaluate(engine, analyst):
 
 
 def exercise(factory, actors, clients, root, cid):
-    importer, admin, outsider, analyst, peer, foreign, worker = actors
+    importer, admin, outsider, analyst, peer, foreign, worker, viewer, stranger = actors
     check(factory, importer, admin, outsider)
     check_advisories(factory, importer, admin, outsider)
     catalog = Catalog(factory)
@@ -132,7 +132,7 @@ def exercise(factory, actors, clients, root, cid):
     service.ingest(source, uuid4(), json.dumps(rows).encode())
     case, = service.incidents(admin)
     incident = UUID(case["incident_id"])
-    revision = service.update(admin, incident, case["revision"], uuid4(), analyst=analyst.actor)["revision"]
+    revision = service.update(admin, incident, case["revision"], uuid4(), analyst=analyst.actor, viewer=viewer.actor)["revision"]
     investigate = partial(preview, service, analyst, incident, revision, engine=engine)
     result = investigate()
     require(result["counts"] == {"denial": 6} and result["review"] == "pending_review"
@@ -179,9 +179,59 @@ def exercise(factory, actors, clients, root, cid):
     require(report["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id), "Draft integrity")
     denied(LookupError, jobs.report, peer, job)
     denied(Stale, jobs.report, analyst, job, revision+1, uuid4(), "approve")
+    denied(LookupError, jobs.report, viewer, job)
+    denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "publish")
+    denied(PermissionError, jobs.report, viewer, job, revision, uuid4(), "approve")
+    note = (analyst, job, revision, uuid4(), "note", "Verify the denial with the asset owner.")
+    require(jobs.report(*note) == jobs.report(*note), "Note replay")
+    denied(Conflict, jobs.report, *note[:-1], "Changed note")
+    denied(PermissionError, jobs.report, analyst, job, revision, uuid4(), "note", "person@example.com")
+    private = jobs.report(analyst, job)
+    require(len(private["notes"]) == 1 and private["notes"][0]["text"] == note[-1]
+            and private["decision"] is None, "Pending notes")
     approval = (analyst, job, revision, uuid4(), "approve")
     require(jobs.report(*approval) == jobs.report(*approval), "Approval replay")
     denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "reject")
+    denied(LookupError, jobs.report, viewer, job)
+    denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "note", "Late note")
+    publication = (analyst, job, revision, uuid4(), "publish")
+    require(jobs.report(*publication) == jobs.report(*publication), "Publish replay")
+    denied(LookupError, jobs.report, stranger, job)
+    denied(PermissionError, jobs.report, admin, job)
+    denied(PermissionError, jobs.report, viewer, job, revision, uuid4(), "note", "Test")
+    denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "publish")
+    entry, = jobs.released(viewer, incident)
+    require(entry["report_id"] == str(job) and not jobs.released(stranger, incident),
+            "Published list isolation")
+    require(not jobs.released(viewer, incident, before=datetime.fromisoformat(entry["draft_time"]), cursor=job),
+            "Published list cursor")
+    public = jobs.report(viewer, job)
+    require(set(public) == {"revision", "report"} and set(public["report"]) ==
+            {"incident_id", "status", "severity", "family", "redacted"} and public["report"]["redacted"],
+            "Viewer field leak")
+    with service.transaction(viewer, {"V"}) as conn:
+        for table in ("review_note", "investigation_draft", "investigation_review"):
+            require(not conn.execute(f"SELECT 1 FROM sentinel.{table} WHERE run_id=%s", (job,)).fetchone(),
+                    "Viewer SQL leak")
+    require(note[-1] not in execute(cid, f"SELECT details FROM sentinel.event_history WHERE incident_id='{incident}'"),
+            "Note text in audit")
+    second = [dict(r, event_id=f"B{i}", username="second-account") for i, r in enumerate(rows)]
+    service.ingest(source, uuid4(), json.dumps(second).encode())
+    other_case, = [item for item in service.incidents(admin) if item["incident_id"] != str(incident)]
+    other_id = UUID(other_case["incident_id"])
+    other_revision = service.update(admin, other_id, other_case["revision"], uuid4(),
+                                    analyst=analyst.actor, viewer=viewer.actor)["revision"]
+    other_job = UUID(jobs.start(analyst, other_id, other_revision, uuid4(), "triage")["run_id"])
+    jobs.execute(jobs.claim())
+    jobs.report(analyst, other_job, other_revision, uuid4(), "approve", "Owner confirmed.")
+    jobs.report(analyst, other_job, other_revision, uuid4(), "publish")
+    require(jobs.released(viewer, other_id), "Missing release before reassignment")
+    service.update(admin, other_id, other_revision, uuid4(), analyst=analyst.actor, viewer=stranger.actor)
+    for user in (viewer, stranger):
+        require(not jobs.released(user, other_id), "Old release survived reassignment")
+        denied(LookupError, jobs.report, user, other_job)
+    print("PASS report discovery, terminal note and viewer reassignment", flush=True)
+    print("PASS protected notes, explicit publication, viewer allowlist and SQL isolation", flush=True)
     print("PASS durable queued report, actor isolation, approval and replay", flush=True)
     run = reviews.start(analyst, incident, revision)["run_id"]
     denied(LookupError, reviews.resume, peer, run)
@@ -223,16 +273,21 @@ def exercise(factory, actors, clients, root, cid):
             "Withdrawn intelligence visible")
     print("PASS revoked guidance escalated without citations", flush=True)
     require(jobs.expire() == 0, "Premature draft expiry")
+    require(jobs.released(viewer, incident), "Missing release before retention check")
     held = UUID(report["report"]["supporting_evidence"][0][0])
     execute(cid, f"""INSERT INTO sentinel.event_hold VALUES ('{worker.tenant}','{held}');
         UPDATE sentinel.investigation_draft SET published_at=clock_timestamp()-interval '91 days'
         WHERE run_id='{job}'""")
     require(jobs.expire() == 0, "Held draft expired")
+    denied(LookupError, jobs.report, viewer, job)
     with service.transaction(analyst, {"S"}) as conn:
         require(not conn.execute("SELECT 1 FROM sentinel.investigation_draft WHERE run_id=%s",
                                  (job,)).fetchone(), "Expired draft still visible")
     execute(cid, f"DELETE FROM sentinel.event_hold WHERE event_id='{held}'")
     require(jobs.expire() == 1 and jobs.expire() == 0, "Draft cleanup replay")
+    for table in ("review_note", "report_release"):
+        require(execute(cid, f"SELECT count(*) FROM sentinel.{table} WHERE run_id='{job}'") == "0",
+                "Dependent data survived purge")
     print("PASS expired draft hidden, held, released and purged once", flush=True)
     require(not catalog.publish(admin, "policy", writer, encoder, pipeline), "Revoked version returned")
     require(clients[1].count("knowledge_private_v1", exact=True).count == 1,
@@ -274,12 +329,13 @@ def main():
         provision(root)
         tenant, other = uuid4(), uuid4()
         actors = [Grant(t, uuid4(), r, 1, True) for t, r in
-                  ((tenant, "I"), (tenant, "A"), (other, "A"), (tenant, "S"), (tenant, "S"), (other, "S"), (tenant, "W"))]
+                  ((tenant, "I"), (tenant, "A"), (other, "A"), (tenant, "S"), (tenant, "S"), (other, "S"), (tenant, "W"),
+                   (tenant, "V"), (tenant, "V"))]
         grants = [(str(uuid4()), str(g.tenant), str(g.actor), g.role) for g in actors]
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 12):
+            for number in range(4, 13):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "

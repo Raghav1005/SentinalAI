@@ -34,7 +34,8 @@ def test_run_only_accepts_server_scoped_reasons(body):
 @pytest.mark.parametrize("body", [
     {"decision": "execute"},
     {"decision": "approve", "report": {}},
-    {"decision": "reject", "note": "private"},
+    {"decision": "note", "note": " "},
+    {"decision": "publish"},
 ])
 def test_review_does_not_accept_actions_or_client_reports(body):
     with pytest.raises(ValidationError):

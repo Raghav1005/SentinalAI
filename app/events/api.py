@@ -9,7 +9,7 @@ from uuid import UUID
 from typing import Literal
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.responses import JSONResponse
 
 from app.events.normalize import Source
@@ -23,7 +23,14 @@ class StartRun(BaseModel):
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    decision: Literal["approve", "reject", "escalate", "request_investigation"]
+    decision: Literal["approve", "reject", "escalate", "request_investigation", "note"]
+    note: str | None = Field(default=None, min_length=1, max_length=2000, strict=True)
+
+    @model_validator(mode="after")
+    def require_note(self):
+        if (self.decision == "note" and self.note is None) or (self.note is not None and not self.note.strip()):
+            raise ValueError("Note required")
+        return self
 
 
 class Assignment(BaseModel):
@@ -163,6 +170,11 @@ class EventEndpoints:
         async def cancel(request: Request, run: UUID):
             return await browser(request, runs.status, run, command(request), response_status=202)
 
+        @api.get("/v1/incidents/{incident}/reports")
+        async def released(request: Request, incident: UUID, before: datetime | None = None,
+                           cursor: UUID | None = None):
+            return await browser(request, runs.released, incident, before=before, cursor=cursor)
+
         @api.get("/v1/reports/{run}")
         async def read_report(request: Request, run: UUID):
             return await browser(request, runs.report, run)
@@ -170,4 +182,9 @@ class EventEndpoints:
         @api.post("/v1/reports/{run}/reviews", status_code=201)
         async def review(request: Request, run: UUID, body: Decision):
             return await browser(request, runs.report, run, revision(request), command(request),
-                                 body.decision, response_status=201)
+                                 body.decision, body.note, response_status=201)
+
+        @api.post("/v1/reports/{run}/publish", status_code=201)
+        async def publish(request: Request, run: UUID):
+            return await browser(request, runs.report, run, revision(request), command(request),
+                                 "publish", response_status=201)

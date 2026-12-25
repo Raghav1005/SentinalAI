@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Analyst notes and viewer release in progress
+
+Verified origin/develop at d980ad7c743df7f65238d98b61ef514777661657.
+Migration 012, app/review_access.py, app/runs.py and app/events/api.py
+add encrypted analyst notes, a separate publication action after approval,
+and viewer discovery of assigned incident summaries. Changed the release
+timestamp to follow draft time after a held-draft expiry test caught drift.
+See docs/phase-4-investigations.md for visibility rules and key limitations.
+
+339 tests and 13 subtests passed in 14.20 seconds without failures or skips.
+scripts.verify_events --investigate --https passed migrations 001-012,
+Keycloak, note replay, CSRF, sensitive note rejection and publication denial.
+scripts.verify_rag tested publication, viewer SQL isolation, reassignment,
+note audit privacy and held draft cleanup with PostgreSQL and Qdrant.
+The successful viewer path was tested at service level. Local guardrail
+models were simulated. No real telemetry or deployment. Remaining work
+includes agent evaluation, expanded guidance, observability and acceptance.
+
 ## Phase 4 - Evidence recovery and cumulative limits in progress
 
 Verified origin/develop at 727e60b63a509feab287665e9588718e5f2903fe.

@@ -54,7 +54,7 @@ milliseconds per node. No generative model is called.
 
 ## Queued investigations
 
-Apply migrations 001 through 011. Construct Runs(Reviews(events, engine))
+Apply migrations 001 through 012. Construct Runs(Reviews(events, engine))
 using the tenant's trusted Events and Retrieval services. Register it
 with EventEndpoints(events, sources, runs=runs). In a dedicated process
 with the same tenant configuration call runs.serve(stop) with a threading
@@ -62,8 +62,8 @@ Event. Setting the event drains the current delivery. The API process does
 not automatically launch a worker. The isolated tests drive claim and
 execute directly so they can interrupt individual deliveries.
 
-Use an authenticated assigned analyst session. All mutations need
-Origin, X-CSRF-Token and a UUID Idempotency-Key. Creation and review
+Use an assigned analyst session for mutations. All mutations need
+Origin, X-CSRF-Token and a UUID Idempotency-Key. Creation, review and publication
 also require If-Match with the quoted incident revision. The run UUID
 is also the report identifier. The report's decision field contains the
 final disposition, while review_status describes the original draft.
@@ -73,14 +73,64 @@ final disposition, while review_status describes the original draft.
 | POST /v1/incidents/{id}/runs | Send reason triage or verification. 202 returns run_id and status_url |
 | GET /v1/runs/{id} | 200 returns queued, running, ready, cancelled or failed |
 | POST /v1/runs/{id}/cancel | 202 cancels queued or active work |
-| GET /v1/reports/{id} | 200 returns the verified draft and decision, 409 before publication |
-| POST /v1/reports/{id}/reviews | 201 records approve, reject, escalate or request_investigation |
+| GET /v1/reports/{id} | Analyst receives verified draft, decision and notes. Assigned viewer receives a released summary only |
+| GET /v1/incidents/{id}/reports | Viewer receives up to 50 release IDs and draft timestamps |
+| POST /v1/reports/{id}/publish | 201 releases a summary to the assigned viewer after approval |
+| POST /v1/reports/{id}/reviews | 201 records note, approve, reject, escalate or request_investigation |
 
 The last option records reinvestigate and creates one linked child in
 the same transaction. Reuse the same command key to retry a submission.
 A different decision under that key conflicts. Replay still checks
 authorization and evidence. An incident revision change hides the old
-run. Only the originating analyst can retrieve the report.
+run. Only the originating analyst can retrieve the full report.
+
+## Analyst notes
+
+To append a note while keeping the review open, send this JSON to the
+reviews endpoint with a new command key.
+
+~~~json
+{"decision":"note","note":"Confirm the change ticket with the asset owner."}
+~~~
+
+A terminal decision can carry an optional note in the same transaction.
+Notes are append-only and limited to 50 per report and 2,000 characters
+each. New notes after a terminal decision conflict. Reusing a command
+key with a different note conflicts. The command receipt and audit
+record contain identifiers only. Treat note text as untrusted plain
+text. Never render as markup or include it in model prompts.
+
+The local pipeline must accept the text unchanged on both write and
+read. Rejected, transformed and unscannable notes fail closed. Notes are
+encrypted with AES-GCM using a derived key scoped to the tenant, actor,
+grant version, run and revision. Each note ID authenticates its own
+payload. Plan key migration before rotating the tenant secret. A missing
+key or a newly blocked note can prevent an analyst from opening a draft.
+No production key rotation workflow has been verified.
+
+## Viewer release
+
+Approval does not publish. An analyst must explicitly publish after
+approval while the evidence is current. No request body or recipient
+is required. The server resolves the viewer from the incident assignment.
+A viewer can page through the incident reports with the last draft_time
+and report_id as before and cursor. Use the report ID to fetch the
+summary. Unassigned viewers receive an empty list and a hidden report
+returns 404. A revision or viewer grant change invalidates the release.
+Reassignment does not transfer previously shared reports.
+
+The viewer response contains only revision, incident ID, family, status,
+severity and the redacted flag. These values come from the current
+authorized incident. It does not expose the decision, analyst, notes,
+report text, recommendations, citations, event IDs or scores. Withdrawing
+a knowledge source blocks the detailed report and further publication.
+The existing incident-only summary has no knowledge content and remains
+visible under its own assignment, revision and expiry conditions.
+
+The release uses the draft's original publication time, even if the
+analyst shares it later. The database links the two timestamps. A hold
+preserves encrypted notes and release records without extending access.
+Deleting an expired draft also deletes its notes and release record.
 
 ## Recovery and limits
 
@@ -132,6 +182,5 @@ review digests, decisions, audit records and backups have separate lifetimes.
 
 ## Remaining work
 
-Add redacted viewer reports, safe analyst notes, operational alerting and
-broader agent evaluation. Confirm retention with the data owner and
+Add operational alerting, broader agent evaluation and tested key rotation. Confirm retention with the data owner and
 review relevance before enabling real data.
