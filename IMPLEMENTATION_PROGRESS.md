@@ -1,5 +1,24 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Cited guidance and development evaluation in progress
+
+Verified origin/develop at 1f48deb36e66012d615f575857c0706a4d652e39.
+app/guidance.py and app/investigation.py add rule and event consistency
+checks, manual analyst prompts for three families, and candidate technique
+references tied to both a reviewed passage and the authorized ATT&CK
+catalog. scripts/verify_rag.py checks both citations after interruption
+and recovery using synthetic T9999. The mock gateway now checks exact
+decoded JSON passages so multiline text is verified correctly.
+
+350 tests and 13 subtests passed in 17.42 seconds without failures or skips.
+app.evaluation.investigations passed 60 development cases including 50
+graph trials and 10 benign detector checks. scripts.verify_rag and
+scripts.verify_events --investigate --https passed on isolated services.
+No real telemetry or deployment. Development labels are synthetic and
+guardrail models simulated. Independent review and a sealed benchmark
+remain open, along with operational alerting, cost instrumentation,
+key rotation and final acceptance. See docs/phase-4-investigations.md.
+
 ## Phase 4 - Analyst notes and viewer release in progress
 
 Verified origin/develop at d980ad7c743df7f65238d98b61ef514777661657.

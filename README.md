@@ -385,11 +385,13 @@ Desktop described above. Run the following checks sequentially.
 
 ~~~powershell
 python -m pytest -q
+python -m app.evaluation.investigations
 python -m scripts.verify_events --investigate --https
 python -m scripts.verify_rag
 ~~~
 
-The event harness checks lease recovery and the protected HTTPS workflow
+The 60 development cases exercise routing, evidence checks, candidate
+mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
 with simulated empty guidance. Both integration harnesses apply migrations
 001 through 012. The RAG harness tests interrupted work, citation checks,
 private notes, explicit viewer publication, reassignment and draft expiry

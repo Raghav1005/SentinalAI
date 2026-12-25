@@ -106,7 +106,7 @@ def exercise(factory, actors, clients, root, cid):
     add(docs.OWASP, "# Password storage\nProtect stored passwords with a salted password hash.", "passwords")
     add(docs.SIGMA, f"title: Failed logon attempts\nid: {RULE}\nlogsource:\n  product: linux\n"
         "detection:\n  selection:\n    event: failed logon\n  condition: selection", RULE)
-    add(docs.POLICY, "The team reviews access permissions every quarter.", "access-policy")
+    add(docs.POLICY, "The team reviews access permissions every quarter.\nATT&CK: T9999", "access-policy")
     add(docs.REPORT, "The backup server experienced a storage failure during maintenance.", "backup")
     require(len(list(vault.glob("*.sealed"))) == 4, "Missing quarantine")
     for source in ("attack", "nvd", "kev", "owasp", "sigma", "policy", "incident"):
@@ -164,7 +164,7 @@ def exercise(factory, actors, clients, root, cid):
         saved, reads, rounds, deadline = conn.execute("""SELECT progress,reads_used,searches_used,expires_at
             FROM sentinel.investigation_job WHERE run_id=%s""", (job,)).fetchone()
         require(set(saved) == {"supervisor", "logs", "intelligence"} and citation.quote not in str(saved)
-                and "synthetic" not in str(saved) and reads == 3 and rounds == 1, "Unexpected checkpoint")
+                and "synthetic" not in str(saved) and reads == 4 and rounds == 2, "Unexpected checkpoint")
     sleep(2.1)
     with patch.object(service, "timeline", side_effect=AssertionError("Timeline repeated")), \
          patch.object(engine, "search", side_effect=AssertionError("Search repeated")):
@@ -173,10 +173,16 @@ def exercise(factory, actors, clients, root, cid):
     with service.transaction(analyst, {"S"}) as conn:
         totals = conn.execute("""SELECT progress,reads_used,searches_used,expires_at,attempt
             FROM sentinel.investigation_job WHERE run_id=%s""", (job,)).fetchone()
-        require(totals == ({}, 5, 1, deadline, 2), "Recovery reset budgets or retained checkpoint")
+        require(totals == ({}, 6, 2, deadline, 2), "Recovery reset budgets or retained checkpoint")
     print("PASS interrupted graph recovery, citation reauthorization, cumulative counters and cleanup", flush=True)
     report = Runs(reviews).report(analyst, job)
     require(report["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id), "Draft integrity")
+    candidate, = report["report"]["mitre_techniques"]
+    require(candidate["identifier"] == "T9999" and candidate["status"] == "candidate"
+            and candidate["mapping_citation"] == str(citation.chunk_id)
+            and candidate["catalog_citation"] == report["report"]["citations"][1]["chunk_id"],
+            "Synthetic mapping lost its evidence")
+    print("PASS reviewed mapping and ATT&CK reference after recovery", flush=True)
     denied(LookupError, jobs.report, peer, job)
     denied(Stale, jobs.report, analyst, job, revision+1, uuid4(), "approve")
     denied(LookupError, jobs.report, viewer, job)
@@ -303,7 +309,7 @@ def verify_generation(engine, analyst, query, citation):
             return len(text.encode())
 
         async def generate(self, text, max_output):
-            require(citation.quote in text, "Missing evidence")
+            require(citation.quote in json.loads(text)["passages"], "Missing evidence")
             summary = "Unsupported" if self.forged else citation.quote
             return Response(json.dumps(dict(summary=summary, uncertainty="extractive")), 100, 32)
 

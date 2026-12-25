@@ -19,19 +19,61 @@ conservatively to preserve the read budget. No partial timeline is used.
 | ACCESS | Policy | Access permissions |
 | CHANGE | Policy | Change approval or change control |
 
-Only fixed queries enter retrieval. Each query passes through the
+The primary and alternate queries are fixed. Each passes through the
 existing inspection, tenant filtering, ranking and citation validation
 pipeline. One alternate query is allowed after an empty or unrelated
 result, timeout or connection failure. Permission errors stop the run.
-Source and phrase checks indicate possible relevance only. Analysts
-must determine applicability. No technique attribution is inferred.
-A password reset flag triggers escalation. Risk comes from the incident
-and confidence is the lowest confidence among its returned alerts.
+The incident supplies the risk score. Confidence is the lowest confidence
+among returned alerts. A password reset flag or a mismatch between rule
+and observed event types triggers escalation.
 
 The report contains event IDs and fingerprints, counts, rule IDs,
 severity, caveats, citation versions, hashes and spans. Retrieved text
-is transient. For an ACCESS incident with verified context the graph
-can suggest a manual access review. No permission changes are possible.
+is transient. A matching source, phrase and event type can support a
+fixed analyst prompt to check sign-ins, review permissions or compare
+a change against approvals. AUTH-2 needs both failures and a success.
+CHANGE-1 needs a privilege or control event. These prompts identify
+what to check, the prerequisite and the expected benefit. Analysts
+must determine whether the cited guidance applies. No automatic
+permission changes or containment operations are available.
+
+## ATT&CK candidates
+
+A primary result can spend the remaining retrieval round on a local
+catalog lookup. A reviewed passage must include one unambiguous line
+of the form `ATT&CK: T9999` or `ATT&CK: T9999.001`. These are synthetic
+examples. Only the parsed identifier goes into the exact lookup. The
+graph accepts an authorized ATT&CK record with the corresponding canonical
+technique URL. Both citations must pass verification, including on recovery.
+
+The report labels any match as a candidate and records the mapping and
+catalog citation IDs. A missing catalog entry, mismatched URL, ambiguous
+mapping or exhausted search allowance leaves the candidate list empty.
+An access denial stops the run. The mapper does not infer attacker intent
+or parse arbitrary Sigma tags. A previously saved digest from a different
+report schema may require a new investigation on the direct review path.
+
+## Development evaluation
+
+Run `python -m app.evaluation.investigations` for investigations-dev-v1.
+The command emits aggregate JSON and case IDs on failure. It exits with
+a nonzero status for any failed case or a case count other than 60.
+
+| Group | Checks |
+| --- | --- |
+| Authentication, access and configuration | Ten graph cases each for direct results, fallback, retry and mapping variants |
+| Insufficient evidence | Ten graph cases for missing, stale, contradictory or irrelevant evidence |
+| Adversarial inputs and authorization | Ten graph cases for identity, assignment, permission and verification failures |
+| Benign lookalikes | Ten detector-only negatives drawn from the existing event scenarios |
+
+The 50 graph trials use deterministic read adapters. Latency covers local
+graph execution and fixture setup. It excludes database, model, worker
+queue and network latency. The checks compare tool arguments, routes,
+event references, citation hashes, action references and candidate IDs.
+The development labels are authored fixtures. Independent reviewers,
+the sealed split and comparisons across six experimental arms are still
+required for the full evaluation protocol. Use the separate RAG integration
+harness for actual database isolation, vector search and recovery checks.
 
 ## Review and recovery
 

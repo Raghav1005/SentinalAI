@@ -15,13 +15,7 @@ from app.events.service import Events, Stale, Conflict, history
 from app.policy import Grant, authorize
 from app.rag.search import Citation, Retrieval, Options
 
-# Only reviewed query templates can reach retrieval. A topic match is context,
-# never proof of compromise or authority to take action.
-TOPICS = {
-    "AUTH": ("sigma", "failed logon attempts", "authentication failure", ("failed logon", "failed login")),
-    "ACCESS": ("policy", "review access permissions", "access review", ("access permissions",)),
-    "CHANGE": ("policy", "security change approval", "change control", ("change approval", "change control")),
-}
+from app.guidance import TOPICS, candidates, catalog_match, linked, recommendations, supported
 
 
 class State(TypedDict, total=False):
@@ -151,6 +145,23 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
             matches = tuple(c for c in result.evidence if c.source == source and
                             any(term in c.quote.casefold() for term in terms))
             if matches:
+                mapping = linked(matches)
+                if mapping and attempt == 1:
+                    # The catalog lookup consumes the refinement round. Keep at
+                    # most three references so recovery can validate all of them.
+                    identifier, basis = mapping
+                    if not events.assigned(analyst, incident):
+                        raise PermissionError("Assignment revoked")
+                    reserve(search=True)
+                    try:
+                        lookup = engine.search(analyst, identifier, source="attack",
+                                               options=Options(top_k=1))
+                    except (TimeoutError, ConnectionError):
+                        lookup = None
+                    for item in lookup.evidence if lookup else ():
+                        if catalog_match(item, identifier):
+                            return dict(context=(basis, item), rounds=2, limitation="")
+                    return dict(context=matches, rounds=2, limitation="")
                 return dict(context=matches, rounds=attempt, limitation="")
         return dict(context=(), rounds=2, limitation="no_relevant_guidance")
 
@@ -158,6 +169,8 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
         gaps = state["gaps"]
         if engine is not None and state["limitation"]:
             gaps += (state["limitation"],)
+        if not gaps and not supported(state["rules"], state.get("counts", {})):
+            gaps += ("inconsistent_evidence",)
         if "password_reset" in state["contradictions"]:
             gaps += ("possible_authorized_reset",)
         return dict(gaps=gaps)
@@ -183,13 +196,7 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
         return dict(context=() if state["gaps"] else context, review="escalate" if state["gaps"] else "pending_review")
 
     def recommend(state: State):
-        # A policy review suggestion cannot grant access or change permissions.
-        if state["context"] and state["rules"] == ("ACCESS-1",):
-            return dict(actions=(dict(action="Review access permissions with the asset owner",
-                                      prerequisite="Confirm the applicable policy and account scope",
-                                      impact="Identify unexpected denials without changing access",
-                                      citation=str(state["context"][0].chunk_id)),))
-        return dict(actions=())
+        return dict(actions=recommendations(state["rules"], state.get("counts", {}), state["context"]))
 
     def render(state: State):
         citations = tuple(dict(chunk_id=str(c.chunk_id), document_id=str(c.document_id),
@@ -201,6 +208,7 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
                       risk_score=state["risk"], severity=state["severity"], confidence=state["confidence"],
                       caveats=state["contradictions"], citations=citations, review_status=state["review"],
                       limitations=state["gaps"] or ((state.get("limitation"),) if engine is None else ()),
+                      mitre_techniques=candidates(state["context"]),
                       recommended_actions=state["actions"])
         # Quotes are ephemeral. Only verified references leave this invocation.
         return dict(report=report, context=())
