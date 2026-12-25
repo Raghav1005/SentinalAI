@@ -88,10 +88,10 @@ def dependencies(client, versions, tags, target):
 
 
 def images():
-    for path, prefix, repo in (("infrastructure/postgres/Dockerfile", "FROM", "postgres"),
-                               ("infrastructure/keycloak/Dockerfile", "FROM", "quay.io/keycloak/keycloak")):
-        pattern = rf"^[ \t]*{prefix} +({re.escape(repo)}@sha256:[0-9a-f]{{64}})[ \t]*$"
-        ref, = re.findall(pattern, (ROOT/path).read_text(), re.MULTILINE)
+    for service, repo in (("postgres", "postgres"), ("keycloak", "quay.io/keycloak/keycloak"),
+                          ("keycloak", "eclipse-temurin"), ("keycloak", "alpine")):
+        pattern = rf"^FROM ({re.escape(repo)}@sha256:[0-9a-f]{{64}})(?: AS [a-z]+)?$"
+        ref, = re.findall(pattern, (ROOT/"infrastructure"/service/"Dockerfile").read_text(), re.MULTILINE)
         yield ref
 
 

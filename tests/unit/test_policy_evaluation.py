@@ -6,13 +6,32 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from app.evaluation.guardrail_cases import Case, MODEL_CASES, RULE_CASES, score
-from app.guardrails.pipeline import Blocked
+from app.guardrails.pipeline import Blocked, Pipeline
 from scripts.verify_pii import CASES as PII, cached_weight, config_labels
 from scripts.verify_policy import TRANSFER, evaluate_policy, compare
 from scripts.verify_safety import CASES as SAFETY
+from scripts import verify_foundation_safety as holdout
 
 
 class PolicyEvaluationTests(TestCase):
+    def test_foundation_holdout_is_distinct_and_reports_no_raw_values(self):
+        earlier = {case.sample for case in RULE_CASES + MODEL_CASES}
+        earlier.update(text for _, text, _ in TRANSFER)
+        earlier.update(text for probes in SAFETY.values() for text, _ in probes)
+        samples = {case.sample for case in holdout.CASES}
+        self.assertEqual(len(samples), 18)
+        self.assertFalse(earlier & samples)
+        def deny(_):
+            return True
+
+        result = holdout.run(Pipeline(anonymize=str, injection=deny, jailbreak=deny,
+                                      toxicity=lambda _: False, secrets=lambda _: False))
+        self.assertEqual(result["dataset"], holdout.VERSION)
+        self.assertEqual(result["passed"], 8)
+        self.assertEqual(result["categories"]["pii"]["fn"], 4)
+        self.assertEqual(result["categories"]["benign"]["fp"], 6)
+        self.assertTrue(all(sample not in json.dumps(result) for sample in samples))
+
     def test_context_candidate_never_overwrites_baseline(self):
         result = compare(str, lambda text: not text.startswith("Security incident report excerpt:"),
                          lambda _: False)

@@ -58,9 +58,10 @@ class SupplyChainTests(TestCase):
         self.assertEqual(self.target.read_text(), content)
 
     @patch("scripts.verify_supply_chain.subprocess.run")
-    def test_both_images_are_local_digest_references(self, run):
+    def test_all_source_images_are_local_digest_references(self, run):
         refs = list(images())
-        self.assertEqual(len(refs), 2)
+        self.assertEqual([ref.split("@")[0] for ref in refs],
+                         ["postgres", "quay.io/keycloak/keycloak", "eclipse-temurin", "alpine"])
         for ref in refs:
             for code in (0, 1, 2):
                 run.return_value.returncode = code

@@ -58,3 +58,4 @@ backup*.sql
 *.onnx.data
 *.safetensors
 .models/
+infrastructure/keycloak/jars/

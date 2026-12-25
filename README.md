@@ -1,6 +1,7 @@
 # SentinelAI
 
-Phase 2 offline ingestion has started. Phase 1 sign-off remains open.
+Phase 1 is verified for local development with synthetic data. Phase 2
+offline ingestion has started. Live AI and production deployment remain disabled.
 See IMPLEMENTATION_PROGRESS.md for verification limits.
 
 Run `python -m pytest -q tests/unit/test_attack_import.py` for the offline
@@ -78,43 +79,36 @@ This probe covers the identity API only.
 
 ### Runtime image review
 
-Run `python -m scripts.verify_compose --patched-java` for the updated trial.
-It builds the pinned Java base with signed Ubuntu package updates in an
-isolated build using only Dockerfile input. It checks that login and passwd
-reach the Scout-reported shadow fix version, then uses a temporary image
-tag in the network-disabled Keycloak build. It checks image identity before
-removing its own tag. This experimental upgrade depends on repository
-state and must be frozen and reviewed before deployment. Network access
-to Ubuntu package repositories is needed during the base build.
+Prepare the four digest-pinned sources and the verified Java cache before
+building. From the repository root with the project virtual environment active
+and Docker Desktop running Linux containers, use PowerShell.
 
-For the original unpatched Keycloak packaging trial run
-`python -m scripts.verify_compose --trial-java` with loopback ports 8443
-and 9443 free. Both trials require those ports. The original trial pulls
-eclipse-temurin:21.0.13.1_2-jre-noble by the previously verified digest in a temporary build
-context. Only the optimized /opt/keycloak tree is copied from the existing
-Keycloak build. This is a custom runtime, not the upstream container.
-The existing Compose definition stays unchanged. The runner scans both
-runtime images and tests the same candidate Keycloak image with the disposable
-HTTPS identity fixture. A passing login test does not clear scanner findings.
-The trial does not replace bundled Java libraries or promote the image.
-Record the printed digest and findings before considering any change.
+~~~powershell
+python -m scripts.prepare_keycloak
+python -c "from scripts.verify_supply_chain import images; print('\n'.join(images()))" | ForEach-Object { docker pull $_ }
+python -m scripts.verify_compose --scan
+~~~
 
-Run `python -m scripts.verify_compose --scan` to build both services offline
-from their pinned bases, exercise health and isolation, and scan the running
-image IDs before teardown. The PostgreSQL derivative removes gosu because
-the service starts as postgres. It copies the resulting filesystem into a
-new final stage to avoid retaining the original binary in a lower layer.
-Verify the runtime results separately from
-base findings. Keycloak still uses its upstream OS and dependencies. Scanner
-findings and incomplete scans return nonzero. The ordinary Compose check
-does not include a vulnerability scan.
+The first command downloads 14 locked Maven artifacts to an ignored local
+cache. It rechecks existing files and stops on mismatch. The build runs
+offline and verifies the checksums again. See [decision 003](docs/architecture-decisions/003-keycloak-runtime.md)
+for the custom Keycloak distribution, update procedure and compatibility limits.
+
+Keep loopback ports 8443 and 9443 free. The scan checks both running images,
+then exercises the same Keycloak image with disposable TLS credentials, a
+synthetic realm and two tenants. A failed or incomplete scan returns nonzero
+even if login works. The private Compose project and identity fixtures are
+removed on normal exit. The original distribution and JRE source images
+contain packages excluded from the runtime. Never start them as services.
+The PostgreSQL derivative removes gosu and copies the merged filesystem
+into a fresh final stage. Repeat scanning after every rebuild.
 
 ### Dependency and base image review
 
 From the isolated Windows x64 Python 3.13 environment run
 `python -m scripts.verify_supply_chain`. This contacts the PyPI release
 API for the public dependencies and runs Docker Scout on the local pinned
-PostgreSQL and Keycloak base images. Scout may require Docker sign-in.
+PostgreSQL, Keycloak, Temurin and Alpine source images. Scout may require Docker sign-in.
 The optimized Keycloak build and application source are outside this scan.
 No models are downloaded. If no Python advisories are reported and metadata
 is complete, pip downloads the pinned wheels into a temporary directory
@@ -128,7 +122,7 @@ REVIEW identifies findings and INCOMPLETE indicates missing scan evidence.
 
 ### Combined live verification
 
-With the two local images described below, run `python -m scripts.verify_foundation`
+After runtime preparation and the PostgreSQL pull below, run `python -m scripts.verify_foundation`
 from the project root. The SQL and identity tests run sequentially in separate
 disposable environments. The identity check exercises migration 003, including
 an intentional audit writer outage. During that step an audit_unavailable log
@@ -136,8 +130,7 @@ and a failed readiness check are expected. Look for the final PASS line.
 
 ### Private Compose startup
 
-Run `python -m scripts.verify_compose` with the two previously pulled image
-digests available. This command uses a unique project name, temporary secrets,
+Run `python -m scripts.verify_compose` after runtime preparation. This command uses a unique project name, temporary secrets,
 private networks and no published ports. It builds an optimized Keycloak image
 from the pinned base, waits for PostgreSQL and Keycloak management readiness,
 checks migrations and SQL isolation, then removes the
@@ -147,6 +140,12 @@ It does not verify the application container
 or the imported realm. The live identity check above covers realm behavior.
 
 ### Synthetic policy-v2 checks
+
+Run `python -m scripts.verify_foundation_safety` with the verified local
+model cache for 18 separate synthetic cases using the raw classifier format.
+The holdout covers exact masking, harmful input denial and benign acceptance.
+Any miss or incomplete evaluation exits nonzero. The current candidates
+overblock inputs and remain excluded from live generation.
 
 Use `python -m scripts.verify_policy --download --cache` to compare the original
 classifier against three experimental context formats. All four run
@@ -274,11 +273,11 @@ Keep loopback ports 8443 and 9443 free. Use the local PostgreSQL 16 image from t
 step. Run these commands in PowerShell from the project root.
 
 ~~~powershell
-docker pull quay.io/keycloak/keycloak:26.8.4
+# Complete Runtime image review preparation first.
 python -m scripts.verify_identity
 ~~~
 
-The runner starts a fresh database and identity provider from local image digests.
+The runner starts a fresh database and identity provider using the local database digest and an offline optimized Keycloak build.
 It generates temporary TLS keys, realm data and two synthetic users outside the
 repository. Allow up to three minutes for realm discovery. Only loopback ports
 are published. FastAPI runs with Uvicorn on https://127.0.0.1:9443 using a

@@ -26,11 +26,20 @@ class IdentityRunnerTests(TestCase):
         client, = realm["clients"]
         self.assertEqual(client["redirectUris"],[runner.ORIGIN+"/v1/auth/callback"])
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"],"S256")
-        for field in ("implicitFlowEnabled","directAccessGrantsEnabled","publicClient"):
+        for field in ("implicitFlowEnabled","directAccessGrantsEnabled","publicClient",
+                      "fullScopeAllowed","serviceAccountsEnabled"):
             self.assertFalse(client[field])
         self.assertEqual([u["id"] for u in self.users],[g[0] for g in self.grants])
         self.assertEqual(len({g[1] for g in self.grants}),2)
         self.assertNotEqual(client["secret"],(self.root/"db_password").read_text())
+
+    @patch("scripts.verify_identity.docker")
+    def test_incomplete_runtime_library_check_denies_login(self, docker):
+        docker.return_value.stdout = ""
+        with self.assertRaisesRegex(RuntimeError, "library mismatch"):
+            runner.verify_libraries("fixture")
+        self.assertIn("/opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar",
+                      docker.call_args.args)
 
     def test_unpatched_development_server_refused(self):
         with patch("app.server.version", return_value="1.0.0"), patch("app.server.server") as start:

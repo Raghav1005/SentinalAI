@@ -1,5 +1,57 @@
 # SentinelAI implementation progress
 
+## Phase 1 development acceptance — 25 December 2026
+
+The local foundation checks passed on develop, based on 3be48db. This
+supersedes the earlier Keycloak and dependency verification blockers.
+See decision 003 and README for setup. No production release or model
+approval. The Phase 0 exit test is clean startup and two-tenant denial.
+MASTER_REQUIREMENTS section 23 and AI_GUARDRAILS_AND_EVALUATION section 14
+place the gateway and guardrail interfaces in this foundation. Independent
+model qualification remains open before live use.
+
+| Modules | Verification evidence |
+| --- | --- |
+| 1.1–1.2 | check_dev validated local configuration. API, middleware, session, timing and configuration regression tests passed. |
+| 1.3–1.6 | verify_postgres and verify_foundation passed migrations, forced RLS, real HTTPS login, two tenants, CSRF, replay, revocation, logout, denial auditing and recovery after the deliberate audit writer outage. Object authorization and rate controls also covered by pytest. |
+| 1.7 | verify_compose --scan exited 0 twice. Private health, SQL isolation, same-image identity and cleanup passed. Final Docker Scout results below. |
+| 1.8–1.9 | verify_budget on disposable TLS PostgreSQL admitted 4/12 requests at the daily cap. Monthly caps, settlement, uncertain usage, overrun freeze, routing, masking, mid-call revocation and audits passed with simulated generation. Gateway, numeric tracing, accounting and detector failure tests passed. |
+| 1.10 | Full pytest 191 passed, 13 subtests passed, 0 failed, 0 skipped in 15.83 s. One Starlette TestClient deprecation warning and ignored Windows pyreadline3 shutdown error. Exit 0. |
+
+Docker Engine 29.5.3, Linux amd64. Final runtime IDs and Scout results
+
+- PostgreSQL dbec220870770f169642af908e0e8e65bf3b5aa8b8e95d63888825abbbeee78a
+  had 62 indexed packages, zero findings.
+- Keycloak 17acf5b7a90a9cbb2735bc88ef900f264a5304f8e587fd78ee6a8592010459d1
+  had 561 indexed packages, zero findings. Verified 14 checksums via
+  original Quarkus paths and tested the same image with full scope off.
+- Scout warned about temporary archive cleanup on Windows. Disposable
+  Compose resources were removed. Raw source images have known findings.
+  Never deploy them directly. Rescan on every rebuild.
+- pip check passed. verify_runtime checked 50 versions and 5,699 installed
+  file hashes. The PyPI dependency check verified 50/50 release records,
+  wheel downloads and the existing Windows lock without reported advisories.
+
+Changes include infrastructure/keycloak, compose.yaml, .gitignore,
+scripts/prepare_keycloak.py, identity_fixture, verify_identity,
+verify_compose, verify_supply_chain, verify_foundation_safety, corresponding
+unit tests, README, SECURITY, decision 003 and this log. Removed the obsolete
+Ubuntu trial paths. Keycloak now runs from a custom minimal Alpine image.
+
+### Safety evidence and remaining release risks
+
+Rules-only evaluation passed 29/29 with simulated negative classifiers.
+The raw cached CPU models scored 12/18 on foundation-holdout-v1, exit 1.
+All 8 required denials succeeded. Four expected PII masks were blocked
+and two of six benign inputs were denied. No unsafe release observed on
+this small synthetic sample. These cases are separate from policy-v2,
+transfer and safety probes and have no independent human review.
+Preserve the failures for model selection. Do not expose generation.
+The custom runtime lacks upstream certification. Production identity
+storage, multi-worker sessions, external tracing and deployment are outside
+this local acceptance. No live provider or performance benchmark was run.
+Next authorized development checkpoint is Phase 2.2 approved feed validation.
+
 ## Phase 1 runtime review and Phase 2.2 KEV evaluation — 25 December 2026
 
 Resumed develop at verified origin/develop 44ed2c5 with an existing untracked

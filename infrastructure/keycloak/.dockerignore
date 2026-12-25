@@ -1,0 +1,5 @@
+*
+!otel.sha256
+!jars/
+jars/*
+!jars/opentelemetry-*.jar

@@ -52,7 +52,7 @@ def provision(root: Path):
     client = dict(clientId=CLIENT, protocol="openid-connect", publicClient=False,
                   secret=(root/"oidc_client_secret").read_text(encoding="ascii"),
                   clientAuthenticatorType="client-secret", standardFlowEnabled=True,
-                  implicitFlowEnabled=False, directAccessGrantsEnabled=False,
+                  implicitFlowEnabled=False, directAccessGrantsEnabled=False, fullScopeAllowed=False,
                   serviceAccountsEnabled=False, redirectUris=[ORIGIN+"/v1/auth/callback"],
                   webOrigins=[ORIGIN], attributes={"pkce.code.challenge.method":"S256"})
     realm = dict(realm="sentinelai",enabled=True,sslRequired="all",registrationAllowed=False,

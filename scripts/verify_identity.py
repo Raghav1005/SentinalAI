@@ -19,6 +19,7 @@ from app.api import create_app
 from app.server import server
 from scripts.identity_fixture import ORIGIN, IDP_ORIGIN, ISSUER, CLIENT, provision
 from scripts.verify_postgres import ROOT, docker
+from scripts.prepare_keycloak import artifacts
 
 
 def require(condition, message):
@@ -60,10 +61,11 @@ def database(root, ref):
         '-c ssl_key_file=/tmp/db.key -c log_statement=none')
 
 
-def keycloak(root, ref, *, optimized=False):
+def keycloak(root, ref):
     return service("--memory=1536m","--user","1000:0","-p","127.0.0.1:8443:8443",
+        "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/opt/keycloak/data:uid=1000,gid=0",
         "--mount",f"type=bind,src={root/'idp'},dst=/opt/keycloak/data/import,readonly",
-        ref,"start",*(["--optimized"] if optimized else []),"--import-realm","--hostname="+IDP_ORIGIN,"--http-enabled=false",
+        ref,"start","--optimized","--import-realm","--hostname="+IDP_ORIGIN,"--http-enabled=false",
         "--https-certificate-file=/opt/keycloak/data/import/tls.crt",
         "--https-certificate-key-file=/opt/keycloak/data/import/tls.key")
 
@@ -226,16 +228,34 @@ def exercise(root, cid, port, users, grants, ctx):
     """)
 
 
+def verify_libraries(container: str) -> None:
+    """Hash the actual files opened via the distribution's original classpath."""
+    pins = artifacts((ROOT / "infrastructure/keycloak/otel.sha256").read_text(encoding="ascii"))
+    base = "/opt/keycloak/lib/lib/main/io.opentelemetry."
+    paths = [base + name.replace("1.67.0", "1.62.0") for name in pins]
+    expected = [f"{digest}  {path}" for (digest, _), path in zip(pins.values(), paths, strict=True)]
+    actual = docker("exec", container, "sha256sum", *paths).stdout.splitlines()
+    require(actual == expected, "Keycloak runtime library mismatch")
+    print("PASS 14 runtime OpenTelemetry classpath checksums", flush=True)
+
+
 def verify(*, candidate=None):
     if candidate is not None:
         require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}", candidate), "Invalid candidate ID")
     pg = image("postgres","16-alpine")
-    kc = candidate or image("quay.io/keycloak/keycloak","26.8.4")
     with TemporaryDirectory(prefix="sentinel-check-") as path:
         root = Path(path)
+        if candidate is None:
+            iid = root / "keycloak.id"
+            subprocess.run(["docker", "build", "--network", "none", "--iidfile", str(iid),
+                            str(ROOT / "infrastructure" / "keycloak")], check=True, timeout=300)
+            candidate = iid.read_text(encoding="ascii").strip()
+            require(re.fullmatch(r"sha256:[0-9a-f]{64}", candidate), "Missing Keycloak build ID")
+        print("Using optimized Keycloak", candidate, flush=True)
         users, grants = provision(root)
         ctx = ssl.create_default_context(cafile=root/"idp"/"tls.crt")
-        with database(root,pg) as cid, keycloak(root,kc,optimized=candidate is not None):
+        with database(root,pg) as cid, keycloak(root,candidate) as kc:
+            verify_libraries(kc)
             print("Applying migrations and provisioning synthetic grants",flush=True)
             port = seed(cid,root,grants)
             print("Waiting for Keycloak HTTPS discovery",flush=True)

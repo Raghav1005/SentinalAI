@@ -6,6 +6,12 @@ Report suspected credential exposure privately to the operator and revoke the af
 
 ## Browser flows
 
+Use the isolated [Keycloak runtime](docs/architecture-decisions/003-keycloak-runtime.md)
+for development. Verify the final image ID with Docker Scout and the HTTPS
+fixture before use. The source images are build inputs only. Do not expose
+the management interface, use the raw upstream image as a fallback, or
+enable full role scope for the application client.
+
 GET /v1/auth/login creates a short-lived browser challenge. GET /v1/auth/callback
 consumes it once. GET /v1/me rechecks active membership and returns a CSRF value.
 POST /v1/auth/logout requires the exact Origin and X-CSRF-Token. It destroys the
