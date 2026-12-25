@@ -1,6 +1,6 @@
 # SentinelAI
 
-Phases 1 and 2 have local synthetic verification. Live imports, generation
+Phases 1 through 3 have local synthetic verification. Live imports, generation
 providers and production deployment remain disabled.
 See IMPLEMENTATION_PROGRESS.md for verification limits.
 
@@ -336,7 +336,7 @@ The wheel hash covers Starlette only. Full dependency locking is pending.
 ~~~powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --require-hashes --no-deps -r infrastructure/starlette.txt
-.\.venv\Scripts\python.exe -m pip install -c infrastructure/constraints-win-py313.txt ".[test,guardrails,rag]"
+.\.venv\Scripts\python.exe -m pip install -c infrastructure/constraints-win-py313.txt ".[test,guardrails,rag,investigation]"
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m scripts.verify_runtime
 .\.venv\Scripts\python.exe -m pytest -q
@@ -377,3 +377,12 @@ The HTTPS runner and the identity unit test both bind loopback port 9443.
 The last command requires Docker Desktop, the identity fixture prerequisites
 and AMSI. It provisions disposable services and uses synthetic inputs.
 See [event processing](docs/phase-3-verification.md) for the API and limits.
+
+## Phase 4 investigation preview
+
+After installing the Windows lock above, run
+`python -m scripts.verify_events --investigate` with Docker Desktop.
+This exercises the internal LangGraph preview on synthetic incident
+evidence. It returns event references, counts, existing risk and a
+review flag. Missing or oversized evidence requires escalation. No
+report publication, persistence, external inference or actions are enabled.

@@ -1,5 +1,25 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Investigation preview in progress
+
+Verified remote develop at c76febb08e18bd12770268245dc15663fff2eba1.
+The first internal graph in app/investigation.py gates reads on live
+analyst assignment, checks the incident revision, bounds timeline reads,
+retains IDs and fingerprints, summarizes event types and carries forward
+deterministic risk. A review flag is provisional. No durable review yet.
+
+Windows Python 3.13 with LangGraph 1.3.6 passed pip check, an offline
+lock dry run and runtime verification (81 versions, 7337 file hashes).
+302 tests and 13 subtests passed in 10.13 seconds, no failures or skips.
+scripts.verify_events --investigate passed on isolated PostgreSQL,
+including six authorized observations and peer denial.
+
+Next add authorized parallel RAG and citation checks. Remaining work
+includes durable run leases and checkpoint recovery, cancellation,
+budgets across retries, metrics, evaluation, report and review APIs.
+The preview checks elapsed time between reads and cannot interrupt a
+blocked database call. Use only synthetic fixtures.
+
 ## Phase 3 - Local synthetic acceptance, 25 December 2026
 
 Resumed on develop at 61ef729. Added app/events, opt-in API and browser

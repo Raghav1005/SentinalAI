@@ -27,7 +27,7 @@ from scripts.verify_identity import database, seed, execute, image, require, ROO
 from scripts.verify_ingestion import denied
 
 
-def check(factory, cid, actors):
+def check(factory, cid, actors, investigate=False):
     admin, analyst, viewer, peer, importer, worker, foreign, other, other_worker = actors
     tenant = admin.tenant
     secret = token_bytes(32)
@@ -85,6 +85,15 @@ def check(factory, cid, actors):
     require(len(service.timeline(analyst, incident, after=datetime.fromisoformat(events[2]["timestamp"]),
                                  cursor=UUID(events[2]["event_id"]))) == 3, "Cursor")
     print("PASS AUTH-A six events, risk 70, replay, collisions, role and assignment checks", flush=True)
+
+    if investigate:
+        from app.investigation import preview
+        report = preview(service, analyst, incident, detail["revision"])
+        require(report["review"] == "pending_review" and report["severity"] == "high"
+                and report["counts"] == {"failure": 5, "success": 1}
+                and len(report["references"]) == 6, "Investigation preview")
+        denied(PermissionError, preview, service, peer, incident, detail["revision"])
+        print("PASS LangGraph assigned incident evidence preview", flush=True)
 
     def transition(revision, state):
         return service.update(analyst, incident, revision, uuid4(), status=state, reason="test")["revision"]
@@ -189,6 +198,7 @@ def browser_check(root, users, port, factory, actors):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--https", action="store_true")
+    parser.add_argument("--investigate", action="store_true")
     args = parser.parse_args()
     tenant, other = uuid4(), uuid4()
     actors = [Grant(tenant, uuid4(), role, 1, True) for role in "ASVSIW"]
@@ -207,7 +217,7 @@ def main():
             config = SimpleNamespace(db_host="127.0.0.1",
                                      db_password=(root/"db_password").read_text(encoding="ascii"))
             factory = partial(connect, config, root/"db"/"tls.crt", port)
-            check(factory, cid, actors)
+            check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
     print("PASS migrations 001-008 and isolated PostgreSQL cleanup")
