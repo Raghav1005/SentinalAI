@@ -59,3 +59,6 @@ backup*.sql
 *.safetensors
 .models/
 infrastructure/keycloak/jars/
+*.sealed
+.knowledge-inbox/
+.knowledge-quarantine/

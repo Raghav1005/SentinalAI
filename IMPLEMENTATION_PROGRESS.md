@@ -1,5 +1,22 @@
 # SentinelAI implementation progress
 
+## Phase 2.2–2.3 — Synthetic ingestion and publication schema, 25 December 2026
+
+Resumed develop from d2a65a7. The owner selected synthetic fixtures and
+disabled live imports. Existing STIX, NVD and KEV approval workflows remain
+in place. Added app/ingestion/documents.py, updates.py, migration 007,
+tests/unit/test_knowledge.py, .gitignore, pyproject.toml and refreshed
+Windows dependency constraints and hashed lock. All 76 release metadata
+checks and wheel hashes passed. Installed hashes matched for 7,146 files.
+
+- [x] OWASP Markdown, restricted Sigma YAML, individual private policy and
+  incident text, separate admin review, encrypted quarantine, bounded
+  scheduling of approved local updates and SQL publication invalidation.
+- [x] Existing PostgreSQL ingestion verification passed. Synthetic migration
+  007 checks passed in the integrated retrieval run. Unit regressions passed.
+- [ ] Operational feed imports remain disabled. The default classifier
+  quarantined the benign KEV fixture again. No classifier fallback enabled.
+
 ## Phase 1 development acceptance — 25 December 2026
 
 Phase 1 is complete for local synthetic development. Implementation commit
