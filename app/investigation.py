@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.events.detect import severity
 from app.events.service import Events, Stale, Conflict, history
+from app.operations import measure_usage
 from app.policy import Grant, authorize
 from app.rag.search import Citation, Retrieval, Options
 
@@ -41,7 +42,7 @@ class State(TypedDict, total=False):
 
 
 def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None,
-            progress=None) -> State:
+            progress=None, samples=None) -> State:
     """Run against a server-resolved grant. Never accept client graph state."""
     if type(revision) is not int or revision < 1 or not isinstance(incident, UUID):
         raise ValueError("Invalid snapshot")
@@ -56,18 +57,25 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
         def run(state):
             check()
             start = monotonic()
-            try:
-                if progress is not None:
-                    saved = progress.enter(fn.__name__)
-                    if saved is not None:
-                        return saved
-                output = fn(state)
-                if progress is not None:
-                    progress.save(fn.__name__, output)
-                return output
-            finally:
-                with lock:
-                    elapsed[fn.__name__] = round((monotonic() - start)*1000, 3)
+            outcome = "failed"
+            with measure_usage() as usage:
+                try:
+                    if progress is not None:
+                        saved = progress.enter(fn.__name__)
+                        if saved is not None:
+                            outcome = "reused"
+                            return saved
+                    output = fn(state)
+                    if progress is not None:
+                        progress.save(fn.__name__, output)
+                    outcome = "completed"
+                    return output
+                finally:
+                    duration = round((monotonic()-start)*1_000_000)
+                    with lock:
+                        elapsed[fn.__name__] = duration/1000
+                        if samples is not None:
+                            samples[fn.__name__] = (outcome, duration, usage)
         return run
 
     def reserve(search=False):

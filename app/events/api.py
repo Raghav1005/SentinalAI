@@ -2,6 +2,7 @@
 import asyncio
 import csv
 from datetime import datetime
+from functools import partial
 from hashlib import sha256
 import json
 import re
@@ -12,6 +13,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.responses import JSONResponse
 
+from app.operations import overview
 from app.events.normalize import Source
 from app.events.service import Events, Conflict, Limited, Stale
 
@@ -116,8 +118,12 @@ class EventEndpoints:
             result = await invoke(fn, record.grant, *args, **kwargs)
             if current(request)[1] is not record:
                 raise HTTPException(401)
-            headers = {"ETag": f'"{result["revision"]}"'} if isinstance(result, dict) else {}
+            headers = {"ETag": f'"{result["revision"]}"'} if isinstance(result, dict) and "revision" in result else {}
             return JSONResponse(result, headers=headers, status_code=response_status)
+
+        @api.get("/v1/operations")
+        async def operations(request: Request, minutes: int = 60):
+            return await browser(request, partial(overview, service), minutes)
 
         @api.get("/v1/incidents")
         async def incidents(request: Request, status: str | None = None, level: str | None = None,

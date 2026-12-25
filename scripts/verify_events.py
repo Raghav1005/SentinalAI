@@ -132,6 +132,12 @@ def check(factory, cid, actors, investigate=False):
                 "Retry limit exceeded")
         require(execute(cid, f"SELECT progress::text FROM sentinel.investigation_job WHERE run_id='{job}'")
                 == "{}", "Failed run retained checkpoint")
+        from app.operations import overview
+        ops = overview(service, admin, 60)
+        require("delivery_failed" in ops["alerts"] and ops["jobs"]["failed"] == 1, "Failure alert")
+        denied(PermissionError, overview, service, viewer, 60)
+        denied(PermissionError, overview, service, foreign, 60)
+        print("PASS operational failure alert and tenant checks", flush=True)
         print("PASS persistent step, read and retrieval limits across attempts", flush=True)
         print("PASS lease recovery, stale worker rejection and three-attempt limit", flush=True)
 
@@ -221,6 +227,10 @@ def browser_check(root, users, port, factory, actors):
         require(api.post(url, content=b"x"*1048577, headers=headers).status_code == 413, "Size limit")
         sign_in(api, tls, users[1])
         admin_headers = {"Origin": ORIGIN, "X-CSRF-Token": api.get("/v1/me").json()["csrf"]}
+        ops = api.get("/v1/operations?minutes=60")
+        require(ops.status_code == 200 and ops.json()["window_minutes"] == 60, "Admin operations")
+        require(api.get("/v1/operations?minutes=1441").status_code == 422, "Unbounded operations window")
+        require(str(admin.actor) not in ops.text and str(analyst.tenant) not in ops.text, "Metrics leak")
         entry, = api.get("/v1/incidents?query=CHANGE").json()
         case = "/v1/incidents/" + entry["incident_id"]
         patch = {"analyst": str(analyst.actor)}
@@ -231,6 +241,8 @@ def browser_check(root, users, port, factory, actors):
         require(api.get(case+"/events").status_code == 403, "Administrator evidence access")
         require(api.post("/v1/auth/logout", headers=admin_headers).status_code == 204, "Logout")
         sign_in(api, tls, users[0])
+        require(api.get("/v1/operations").status_code == 403, "Analyst saw operations")
+        print("PASS HTTPS admin operations, window limits and role denial", flush=True)
         result = api.get(case)
         require(result.headers["etag"] == '"2"' and result.json()["alerts"][0]["rule"] == "CHANGE-1",
                 "Missing change alert")
@@ -308,7 +320,7 @@ def main():
             grants[idx] = (user["id"], *grants[idx][1:])
         with database(root, image("postgres", "16-alpine")) as cid:
             port = seed(cid, root, grants)
-            for number in range(4, 13):
+            for number in range(4, 14):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             config = SimpleNamespace(db_host="127.0.0.1",
@@ -317,7 +329,7 @@ def main():
             check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
-    print("PASS migrations 001-012 and isolated PostgreSQL cleanup")
+    print("PASS migrations 001-013 and isolated PostgreSQL cleanup")
 
 
 if __name__ == "__main__":

@@ -248,7 +248,38 @@ def exercise(factory, actors, clients, root, cid):
     denied(Conflict, reviews.resume, analyst, run, "reject")
     print("PASS review restart, actor isolation, replay and conflicting decision", flush=True)
     print("PASS parallel LangGraph, assigned evidence, Qdrant and SQL citation verification", flush=True)
+    from app.operations import overview
+    from psycopg.errors import InsufficientPrivilege
+    with service.transaction(analyst, {"S"}) as conn:
+        require(not conn.execute("SELECT 1 FROM sentinel.node_measurement").fetchone(),
+                "Raw node measurements exposed")
+    def direct_metrics():
+        with service.transaction(analyst, {"S"}) as conn:
+            conn.execute("SELECT sentinel.operations(60)")
+    denied(InsufficientPrivilege, direct_metrics)
+    before = overview(service, admin, 60)
+    require(before["jobs"]["ready"] == 2 and before["jobs"]["retries_on_finished"] == 1,
+            "Job completion or recovery accounting")
+    require(before["nodes"]["correlate"]["failed"] == 1
+            and before["nodes"]["intelligence"]["reused"] == 1
+            and before["nodes"]["logs"]["samples"] == 3, "Attempt telemetry")
+    require(all(n["calls"] == 0 and n["micro_usd"] == 0 for n in before["nodes"].values()),
+            "Unexpected generative usage in deterministic graph")
+    require(before["gateway"]["charged_tokens"] == 0, "Unexpected initial ledger charge")
     verify_generation(engine, analyst, query, citation)
+    after = overview(service, admin, 60)
+    require(after["gateway"]["charged_tokens"] == 264
+            and after["gateway"]["charged_micro_usd"] == 2
+            and after["gateway"]["unknown"] == 0, "Ledger mismatch")
+    require(str(analyst.actor) not in str(after) and str(job) not in str(after)
+            and citation.quote not in str(after), "Operational content leak")
+    with factory() as conn:
+        from app.database import scoped
+        with scoped(conn, outsider.tenant, outsider.actor):
+            foreign_stats, = conn.execute("SELECT sentinel.operations(60)").fetchone()
+            require(foreign_stats["jobs"]["ready"] == 0 and not foreign_stats["nodes"]
+                    and foreign_stats["gateway"]["charged_tokens"] == 0, "Foreign metrics leak")
+    print("PASS tenant operations, gateway charges, failed and reused node measurements", flush=True)
     for user in (peer, foreign):
         require(not search(user, query).evidence, "ACL leakage")
         denied(PermissionError, engine.validate, user, answer.evidence)
@@ -279,6 +310,14 @@ def exercise(factory, actors, clients, root, cid):
             "Withdrawn intelligence visible")
     print("PASS revoked guidance escalated without citations", flush=True)
     require(jobs.expire() == 0, "Premature draft expiry")
+    require(overview(service, admin, 60)["nodes"] == after["nodes"], "Recent telemetry purged")
+    execute(cid, f"""UPDATE sentinel.node_measurement SET recorded_at=clock_timestamp()-interval '31 days'
+        WHERE run_id='{job}'""")
+    jobs.expire()
+    require(execute(cid, f"SELECT count(*) FROM sentinel.node_measurement WHERE run_id='{job}'") == "0",
+            "Expired telemetry retained")
+    require(overview(service, admin, 60)["nodes"]["logs"]["samples"] == 1, "Other run lost")
+    print("PASS node measurement retention and run isolation", flush=True)
     require(jobs.released(viewer, incident), "Missing release before retention check")
     held = UUID(report["report"]["supporting_evidence"][0][0])
     execute(cid, f"""INSERT INTO sentinel.event_hold VALUES ('{worker.tenant}','{held}');
@@ -341,7 +380,7 @@ def main():
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 13):
+            for number in range(4, 14):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "

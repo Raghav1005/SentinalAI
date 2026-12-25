@@ -1,5 +1,25 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Investigation operations and model usage in progress
+
+Verified origin/develop at 12db174c2ecdfc24904c7e5f85ffb668199b76b3.
+Migration 013 and app/operations.py expose tenant-scoped administrative
+aggregates for queue health, worker attempts, timings and gateway usage.
+The graph records per-node calls and usage with separate context for
+parallel work. Failed and reused nodes are included under valid leases.
+The worker removes old measurements in bounded batches. See the operations
+section of docs/phase-4-investigations.md for alert and accounting limits.
+
+364 tests and 13 subtests passed in 10.77 seconds without failures or skips.
+The development evaluation passed 60 cases. scripts.verify_events with
+--investigate --https passed admin access, analyst denial, failed-job
+alerting and migrations 001-013. scripts.verify_rag verified isolation,
+recovery measurements, retention and two simulated gateway calls totaling
+264 tokens and 2 micro-USD. scripts.verify_budget passed concurrent caps,
+unknown charges and overrun freeze. No real inference billing or deployment.
+Alerts are evaluated on read. External notifications, independent evaluation,
+tested key rotation and final acceptance remain open.
+
 ## Phase 4 - Cited guidance and development evaluation in progress
 
 Verified origin/develop at 1f48deb36e66012d615f575857c0706a4d652e39.

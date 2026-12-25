@@ -13,6 +13,7 @@ from app.events.normalize import keyed
 from app.events.service import Conflict, Limited, Stale, bind, history
 from app.investigation import Reviews, preview
 from app.policy import Grant
+from app.operations import persist
 from app.progress import Progress
 from app.review_access import Notes, publish, summary
 
@@ -71,6 +72,10 @@ class Runs:
         """Remove one bounded batch. RLS also enforces age, tenant and evidence holds."""
         worker = self.events.worker
         with self.events.transaction(worker, {"W"}) as conn:
+            conn.execute("""DELETE FROM sentinel.node_measurement WHERE tenant_id=%s AND
+                (run_id,attempt,node) IN (SELECT run_id,attempt,node FROM sentinel.node_measurement
+                    WHERE tenant_id=%s AND recorded_at<statement_timestamp()-interval '30 days'
+                    ORDER BY recorded_at LIMIT 1000)""", (worker.tenant, worker.tenant))
             count = conn.execute("""DELETE FROM sentinel.investigation_draft WHERE tenant_id=%s
                 AND run_id IN (SELECT run_id FROM sentinel.investigation_draft
                     WHERE tenant_id=%s AND published_at<=statement_timestamp()-interval '90 days'
@@ -133,13 +138,14 @@ class Runs:
 
     def execute(self, lease):
         actor = lease.analyst
-
+        samples = {}
         try:
             result = preview(self.events, actor, lease.incident, lease.revision,
-                             engine=self.reviews.engine, progress=Progress(self.events, lease))
+                             engine=self.reviews.engine, progress=Progress(self.events, lease), samples=samples)
             report = result["report"]
             with self.events.transaction(actor, {"S"}) as conn:
                 self._fence(conn, lease)
+                persist(conn, lease, samples)
                 self.reviews._guard(conn, actor, lease.incident, lease.revision, report)
                 conn.execute("""INSERT INTO sentinel.investigation_review
                     (tenant_id,run_id,incident_id,revision,actor_id,grant_version,digest)
@@ -160,6 +166,10 @@ class Runs:
         except Exception as exc:
             retry = isinstance(exc, (TimeoutError, ConnectionError)) and lease.attempt < 3
             with self.events.transaction(self.events.worker, {"W"}) as conn:
+                if conn.execute("""SELECT 1 FROM sentinel.investigation_job
+                    WHERE tenant_id=%s AND run_id=%s AND attempt=%s AND status='running'
+                    AND lease_until>clock_timestamp()""", (actor.tenant, lease.run, lease.attempt)).fetchone():
+                    persist(conn, lease, samples)
                 conn.execute("""UPDATE sentinel.investigation_job SET status=%s,lease_until=NULL,
                     ready_at=clock_timestamp()+(attempt+random())*interval '1 second'
                     WHERE tenant_id=%s AND run_id=%s AND status='running' AND attempt=%s

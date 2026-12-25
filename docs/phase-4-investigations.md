@@ -96,7 +96,7 @@ milliseconds per node. No generative model is called.
 
 ## Queued investigations
 
-Apply migrations 001 through 012. Construct Runs(Reviews(events, engine))
+Apply migrations 001 through 013. Construct Runs(Reviews(events, engine))
 using the tenant's trusted Events and Retrieval services. Register it
 with EventEndpoints(events, sources, runs=runs). In a dedicated process
 with the same tenant configuration call runs.serve(stop) with a threading
@@ -222,7 +222,64 @@ without extending analyst visibility. The next sweep after release can
 delete the draft. Worker downtime delays physical cleanup. Job counters,
 review digests, decisions, audit records and backups have separate lifetimes.
 
+## Operations
+
+Migration 013 adds an aggregate-only database function for administrators.
+The browser endpoint is `GET /v1/operations?minutes=60`. Use an authenticated
+administrator session. The default window is one hour and the valid range
+is 1 to 1,440 minutes. The database derives the tenant and identity from
+the current transaction. It checks active administrator membership and
+uses a separate non-login role with limited column grants and tenant
+policies. The response omits run and actor IDs, event payloads, notes,
+prompts, passages and exception text.
+
+| Field | Interpretation |
+| --- | --- |
+| jobs.queued, running, overdue, oldest_wait_s | Current queue and lease state, independent of the selected window |
+| jobs.ready, failed, cancelled | Terminal transitions during the window |
+| jobs.retries_on_finished | Extra delivery attempts for jobs that finished in the window |
+| jobs.queue_ms | Creation to first worker claim for first claims in the window |
+| jobs.completion_ms | First claim to ready, including retry delays, for reports completed in the window |
+| nodes | Per-node measurements recorded in the window, including failed and reused steps |
+| gateway | Tenant-wide gateway ledger for tickets created in the window, plus the current freeze flag |
+
+Latency arrays are ordered p50, p95 and p99 in milliseconds. Missing samples
+produce null job percentiles or absent node entries. Historical transitions
+before migration 013 are not reconstructed. Node time includes checkpoint
+access. Concurrent node times overlap. Use completion latency for elapsed
+workflow time.
+
+The gateway ledger is authoritative for charges. Charged totals include
+overruns. Reserved and unknown tickets are counted separately. A null freeze
+flag means no budget policy is configured. Node counters measure provider
+dispatches, reported input and output tokens and estimated integer micro-USD
+at the registered rates. A dispatched call with no valid usage stays
+unconfirmed. A valid response counts even when output inspection rejects
+it. Node and gateway totals overlap and must never be added. The current
+graph makes no generative calls. Its embedding and ranking work consumes
+local resources outside generative token accounting.
+
+Measurements are recorded in the worker transaction when an attempt
+finishes or handles a failure under a valid lease. A process crash,
+cancellation or stale lease can leave incomplete node samples. The
+separate budget ledger survives these gaps. The maintenance sweep deletes
+up to 1,000 measurements older than 30 days per pass.
+
+### Alert handling
+
+The endpoint evaluates alerts when read. No outbound notification is sent.
+
+| Alert | Condition and first check |
+| --- | --- |
+| queue_full | 50 queued jobs. Check available worker capacity before new submissions |
+| queue_delayed | Oldest queued job has waited at least 120 seconds. Check worker health |
+| worker_overdue | Active lease or deadline expired. Confirm the worker can reclaim work |
+| delivery_failed | A job failed in the selected window. Review authorized job history |
+| budget_frozen, budget_overrun | Check provider usage against the policy before restoring service |
+| usage_unconfirmed | Reconcile unknown ledger tickets or missing node usage before any retry |
+
 ## Remaining work
 
-Add operational alerting, broader agent evaluation and tested key rotation. Confirm retention with the data owner and
-review relevance before enabling real data.
+Independent agent evaluation, notification delivery and tested key rotation
+remain open. Confirm retention with the data owner and review relevance
+before enabling real data.

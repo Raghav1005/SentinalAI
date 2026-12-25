@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 from time import perf_counter_ns
 from opentelemetry import trace
+from app import operations
 from app.controls import Usage
 from app.llm_gateway.budget import DatabaseBudget
 from pydantic import BaseModel, ConfigDict, Field
@@ -87,12 +88,14 @@ async def invoke(prompt, *, pipeline, provider: Provider, pricing, limits, audit
             try:
                 async with asyncio.timeout(10):
                     dispatched = True
+                    operations.dispatched()
                     result = await provider.generate(safe, 256)
             finally:
                 span.set_attribute("latency.provider_ms", (perf_counter_ns()-started)/1e6)
             if not isinstance(result, Response):
                 raise ValueError("Invalid provider response")
             actual = pricing.usage(result.input_tokens, result.output_tokens)
+            operations.reported(result.input_tokens, result.output_tokens, actual.micro_usd)
             over_limit = result.input_tokens > ceiling or result.output_tokens > 256
             completed, ticket = ticket, None
             await asyncio.to_thread(limits.settle, completed, actual, over_limit=over_limit)

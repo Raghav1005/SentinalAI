@@ -18,6 +18,7 @@ LOG = logging.getLogger("sentinel.http")
 LIMIT = 65536
 AUTH_ACTIONS = {
     "/v1/knowledge/search": "session",
+    "/v1/operations": "session",
     "/v1/auth/login": "challenge", "/v1/auth/callback": "callback",
     "/v1/me": "session", "/v1/auth/logout": "logout",
 }
