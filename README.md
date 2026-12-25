@@ -14,7 +14,7 @@ lists. No upload route, publication or search is enabled.
 Run `python -m scripts.verify_ingestion` with Docker Desktop and a local
 postgres:16-alpine image. This uses disposable TLS PostgreSQL, synthetic
 STIX and simulated detectors. It applies migrations 001 through 005 only
-inside the fixture. It checks tenant isolation, duplicate rejection, masking,
+inside the fixture plus migration 006 for advisory review. It checks tenant isolation, duplicate rejection, masking,
 audit totals and immutable decisions.
 
 The internal app.ingestion.review module accepts trusted server-side grants.
@@ -34,7 +34,30 @@ separate from the SHA-256 of the exact file. Only selected fields are
 validated and retained. Zone-free NVD timestamps are interpreted as UTC.
 KEV dates use midnight UTC for addition and catalog release for freshness.
 Rejected NVD IDs are withdrawal signals. Missing IDs on a page imply nothing.
-These in-memory batches have no persistence or publication path yet.
+Use app.ingestion.advisory_review.submit for PostgreSQL staging. A source
+administrator other than the importer reviews each exact source and digest.
+An approved NVD page contributes only its listed IDs. Newest modification per
+ID wins, including rejection markers. For KEV, only approve complete catalogs.
+Absence from the newest approved catalog hides the prior entry. Conflicting
+ties are hidden. The current function is an administrative preview with no
+publication rights. No automatic synchronization or retrieval is enabled.
+
+### Windows public feed compatibility check
+
+Run `python -m scripts.verify_public_feed` for synthetic NVD and KEV checks
+with Windows AMSI and the pinned candidate models cached by verify_policy.
+Windows security provider settings apply, including any cloud submission.
+Use only approved public or synthetic data. The model loader uses cached
+artifacts only. A denial returns a nonzero exit even when other checks pass.
+The current candidate flags a benign KEV remediation instruction.
+
+To test a reviewed local JSON file, supply all four options. Choose
+`--source attack`, `--source nvd` or `--source kev`, plus `--file`,
+`--revision` and `--sha256` from an independent approved manifest. Never
+derive approval from the received bytes. This diagnostic uses synthetic
+identity and in-memory audit, writes no records and cannot approve data.
+Keep external files outside the repository. Use an isolated resource-limited
+environment for large files. A clean sample does not establish scanner efficacy.
 
 The FastAPI factory is app.api.create_app. Direct loopback HTTPS only. Browser routes
 deny login by default. Pass database_ca as an absolute path to the trusted PostgreSQL

@@ -33,6 +33,11 @@ class Batch:
     ingested_at: datetime
     records: tuple[Advisory, ...]
     withdrawn: tuple[str, ...]
+    released: datetime
+    page: int
+    withdrawal_dates: tuple[tuple[str, datetime], ...]
+    total: int
+    catalog_version: str | None
     state: str = field(default="pending_review", init=False)
 
 
@@ -70,7 +75,7 @@ def _parse(raw: bytes, snapshot: ApprovedSnapshot, pipeline: Pipeline) -> Batch:
         released = _time(data["dateReleased"])
     if type(count) is not int or count != len(items) or released > now:
         raise ValueError()
-    records, withdrawn, seen = [], [], set()
+    records, withdrawn, seen = [], {}, set()
     for entry in items:
         obj = entry["cve"] if nvd else entry
         key = obj["id" if nvd else "cveID"]
@@ -82,7 +87,7 @@ def _parse(raw: bytes, snapshot: ApprovedSnapshot, pipeline: Pipeline) -> Batch:
             if not published <= updated <= released:
                 raise ValueError()
             if obj["vulnStatus"] == "Rejected":
-                withdrawn.append(key)
+                withdrawn[key] = updated
                 continue
             if obj["vulnStatus"] not in ("Received", "Awaiting Analysis", "Undergoing Analysis",
                                          "Analyzed", "Modified", "Deferred"):
@@ -103,7 +108,9 @@ def _parse(raw: bytes, snapshot: ApprovedSnapshot, pipeline: Pipeline) -> Batch:
         identity = uuid5(NAMESPACE_URL, f"{snapshot.tenant}/{snapshot.source}/{key}")
         records.append(Advisory(identity, key, url, published, updated, text,
                                 sha256(text.encode()).hexdigest()))
-    return Batch(snapshot, now, tuple(sorted(records, key=lambda x: x.cve_id)), tuple(sorted(withdrawn)))
+    return Batch(snapshot, now, tuple(sorted(records, key=lambda x: x.cve_id)), tuple(sorted(withdrawn)),
+                 released, start if nvd else 0, tuple(sorted(withdrawn.items())),
+                 total if nvd else count, None if nvd else data["catalogVersion"])
 
 
 def stage_advisories(raw: bytes, *, snapshot: ApprovedSnapshot, session: Grant,

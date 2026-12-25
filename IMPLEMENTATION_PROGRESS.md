@@ -1,5 +1,45 @@
 # SentinelAI implementation progress
 
+## Phase 2.2 PostgreSQL passed, candidate evaluation open — 25 December 2026
+
+Owner ran scripts.verify_ingestion with PostgreSQL digest
+e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93.
+Both checks passed including migration 006, advisory review, tenant isolation,
+withdrawal ordering and cleanup. This supersedes the pending SQL check below.
+
+Added app/ingestion/windows_scan.py, scripts/verify_public_feed.py and
+tests/unit/test_public_feed.py. See README for diagnostic use. Full pytest
+183 passed, 13 subtests, zero failures/skips, one TestClient warning in
+12.20s. Exit 0 with a pyreadline3 console cleanup error after the summary.
+Windows AMSI accepted the synthetic KEV bytes. Cached models and AMSI
+passed synthetic NVD. Synthetic KEV returned REVIEW (overall exit 1).
+Isolated injection detector flagged the benign requiredAction text
+"Apply the approved update." Toxicity did not flag it. Preserve this probe
+and evaluate candidate alternatives before enabling live ingestion.
+No scanner efficacy claim. No approved files located, CISA DNS failed
+with 11001. Real feed compatibility still unverified. Git index lock
+permission denied on develop at 1ba55cf. Changes pending commit and push.
+
+## Phase 2.2 advisory review — 25 December 2026
+
+Owner reran 163 tests and 13 subtests and verified migration 005 with the
+shared parser before pushing 1ba55cf to develop. Clean checkout confirmed.
+
+New local checkpoint in app/ingestion/advisories.py, advisory_review.py,
+migrations/006_advisory_review.sql, scripts/verify_ingestion.py,
+tests/unit/test_advisory_review.py and README.md. Append-only per-tenant
+pages and source-specific decisions, quarantine hashes, NVD withdrawal dates
+and full KEV catalog replacement in an admin-only preview. Conflicting ties
+are suppressed. No indexing or automatic approval. A truncated KEV catalog
+with a matching count requires independent completeness review.
+
+Eight new unit tests. Full suite passed 171 tests and 13 subtests in 11.08s,
+zero failures/skips, one TestClient warning. Docker pipe denied and fixture
+image lookup failed with CalledProcessError before SQL. Next run
+python -m scripts.verify_ingestion in owner PowerShell to verify 006 and
+ordering against real PostgreSQL. Git index lock creation denied. Local
+changes pending commit. Live feeds, malware scanner and raw quarantine remain open.
+
 ## Phase 2.1 database verification and 2.2 offline adapters — 25 December 2026
 
 Owner ran scripts.verify_ingestion on PostgreSQL digest
