@@ -50,3 +50,12 @@ class KeycloakTests(IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await self.adapter.exchange("synthetic",self.login)
         self.assertEqual(self.routes,["token","revoke"])
+
+    async def test_readiness_rejects_unexpected_endpoint(self):
+        base = self.settings.issuer+"/protocol/openid-connect/"
+        metadata = dict(issuer=self.settings.issuer, token_endpoint=base+"token",
+                        jwks_uri=base+"certs",revocation_endpoint=base+"revoke")
+        self.adapter.transport = httpx.MockTransport(lambda request:httpx.Response(200,json=metadata))
+        self.assertTrue(await self.adapter.ready())
+        metadata["jwks_uri"] = "https://other.invalid/certs"
+        self.assertFalse(await self.adapter.ready())

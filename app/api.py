@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 from time import perf_counter
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +16,10 @@ from app.core.config import load_settings
 
 LOG = logging.getLogger("sentinel.http")
 LIMIT = 65536
+AUTH_ACTIONS = {
+    "/v1/auth/login": "challenge", "/v1/auth/callback": "callback",
+    "/v1/me": "session", "/v1/auth/logout": "logout",
+}
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
@@ -27,9 +31,10 @@ HEADERS = {
 
 
 class Boundary:
-    def __init__(self, app, origin):
+    def __init__(self, app, origin, record_event=None):
         self.app = app
         self.origin = origin
+        self.record_event = record_event
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -39,10 +44,20 @@ class Boundary:
         scope.setdefault("state", {})["request_id"] = rid
         status = 500
         sent = False
+        action = None
+        audit_failed = False
 
         async def emit(message):
-            nonlocal sent, status
+            nonlocal sent, status, audit_failed
             if message["type"] == "http.response.start":
+                if action and self.record_event and not audit_failed:
+                    audit_failed = True
+                    try:
+                        await asyncio.to_thread(self.record_event, UUID(rid), action, message["status"])
+                    except Exception:
+                        LOG.error(json.dumps(dict(request_id=rid, action="audit_unavailable")))
+                        raise ConnectionError("Audit unavailable") from None
+                    audit_failed = False
                 sent = True
                 status = message["status"]
                 message["headers"].extend((k.lower().encode(), v.encode())
@@ -61,6 +76,7 @@ class Boundary:
                     return await reject(403)
                 if (scope.get("client") or (None,))[0] not in ("127.0.0.1", "::1"):
                     return await reject(404)
+                action = AUTH_ACTIONS.get(scope["path"])
                 lengths = h.getlist("content-length")
                 if lengths:
                     size = lengths[0]
@@ -100,7 +116,7 @@ class Boundary:
         except Exception as exc:
             if sent:
                 raise RuntimeError("Response interrupted") from None
-            await reject(504 if isinstance(exc, TimeoutError) else 500)
+            await reject(503 if audit_failed else 504 if isinstance(exc, TimeoutError) else 500)
         finally:
             LOG.info(json.dumps(dict(request_id=rid, action="http", result=status,
                                      duration_ms=round((perf_counter()-started)*1000, 3))))
@@ -115,11 +131,25 @@ async def lifespan(app):
         app.state.started = False
 
 
-def create_app(*, identity=None):
+def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port=5432):
     settings = load_settings()
+    record_event = None
+    resolver = None
+    if database_ca is not None:
+        from pathlib import Path
+        from app.database import MembershipResolver
+        from app.keycloak import Keycloak
+        ca = Path(database_ca)
+        if identity is not None or not ca.is_absolute() or not ca.is_file():
+            raise ValueError("Expected an absolute database CA path and no identity override")
+        if type(database_port) is not int or not 1 <= database_port <= 65535:
+            raise ValueError("Invalid database port")
+        resolver = MembershipResolver(settings, ca, database_port)
+        identity = Keycloak(settings, resolver, issuer_ca=issuer_ca)
+        record_event = resolver.record_event
     api = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None, redoc_url=None,
                   redirect_slashes=False)
-    api.add_middleware(Boundary, origin=settings.origin)
+    api.add_middleware(Boundary, origin=settings.origin, record_event=record_event)
     from app.browser import install
     install(api, settings, identity)
 
@@ -129,8 +159,11 @@ def create_app(*, identity=None):
 
     @api.exception_handler(HTTPException)
     async def safe_error(request: Request, exc: HTTPException):
+        headers = {}
+        if exc.status_code == 429:
+            headers["Retry-After"] = (exc.headers or {}).get("Retry-After", "60")
         return JSONResponse({"code": f"http_{exc.status_code}",
-                             "request_id": request.state.request_id}, exc.status_code)
+                             "request_id": request.state.request_id}, exc.status_code, headers=headers)
 
     @api.get("/live")
     async def live():
@@ -138,7 +171,13 @@ def create_app(*, identity=None):
 
     @api.get("/ready")
     async def ready():
-        # No readiness until database, identity, audit and policy checks are wired.
+        if resolver is not None and getattr(api.state, "started", False):
+            try:
+                async with asyncio.timeout(4):
+                    if await identity.ready() and await asyncio.to_thread(resolver.ready):
+                        return {"status":"ready"}
+            except Exception:
+                LOG.warning("Identity readiness check failed")
         return JSONResponse({"status": "unavailable"}, 503)
 
     return api

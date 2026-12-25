@@ -74,5 +74,83 @@ class BrowserTests(TestCase):
         s.seen = 28799
         self.assertTrue(s.expired(28800))
 
+    def test_login_limit_does_not_trust_forwarded_ips(self):
+        for _ in range(10):
+            self.start()
+        reply = self.http.get("/v1/auth/login", headers={"X-Forwarded-For": "192.0.2.22"})
+        self.assertEqual(reply.status_code, 429)
+        self.assertTrue(1 <= int(reply.headers["retry-after"]) <= 60)
+
+    def test_membership_store_unavailable(self):
+        self.http.get(self.start())
+        self.idp.resolve.side_effect = ConnectionError("sensitive detail")
+        reply = self.http.get("/v1/me")
+        self.assertEqual(reply.status_code, 503)
+        self.assertNotIn("sensitive", reply.text)
+        self.idp.resolve.side_effect = None
+        self.assertEqual(self.http.get("/v1/me").status_code, 200)
+
+    def test_postgres_identity_binding(self):
+        ca = self.directory / "test.crt"
+        ca.write_text("synthetic")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            api = create_app(database_ca=ca)
+        conn = mock.MagicMock()
+        conn.info.transaction_status = 0
+        with (mock.patch("app.database.connect") as connect,
+              mock.patch("app.keycloak.Keycloak.exchange",return_value=self.idp.exchange.return_value),
+              TestClient(api,base_url=self.origin,client=("127.0.0.1",443),
+                         follow_redirects=False) as client):
+            self.http = client
+            connect.return_value.__enter__.return_value = conn
+            mapping = (self.grant.tenant, self.grant.actor)
+            conn.execute.return_value.fetchone.side_effect = [
+                mapping, ("S",1), mapping, ("S",2)]
+            login = client.get(self.start())
+            self.assertEqual(login.status_code,302)
+            self.assertEqual(client.get("/v1/me").status_code,403)
+            self.assertEqual(client.get("/v1/me").status_code,401)
+            audits = [c.args[1] for c in conn.execute.call_args_list
+                      if "INSERT INTO sentinel.audit" in c.args[0]]
+            self.assertEqual([a[-2:] for a in audits],[("login",True),("authorize",False)])
+            self.assertEqual(audits[0][2].hex,login.headers["x-request-id"])
+            events = [c.args[1] for c in conn.execute.call_args_list
+                      if "INSERT INTO sentinel.security_events" in c.args[0]]
+            self.assertEqual([a[1:] for a in events], [
+                ("challenge",302),("callback",302),("session",403),("session",401)])
+            self.assertEqual(events[1][0].hex,login.headers["x-request-id"])
+
+    def test_audit_outage_does_not_release_login_redirect(self):
+        ca = self.directory / "fixture.crt"
+        ca.write_text("synthetic")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            api = create_app(database_ca=ca)
+        with (mock.patch("app.database.connect",side_effect=RuntimeError(self.password)) as connect,
+              TestClient(api,base_url=self.origin,client=("127.0.0.1",443),
+                         follow_redirects=False) as client,
+              self.assertLogs("sentinel.http", "ERROR") as log):
+            response = client.get("/v1/auth/login")
+        self.assertEqual(response.status_code,503)
+        self.assertNotIn("location",response.headers)
+        self.assertNotIn("set-cookie",response.headers)
+        self.assertNotIn(self.password,response.text+str(log.output))
+        connect.assert_called_once()
+
+    def test_readiness_recovery(self):
+        ca = self.directory / "fixture.crt"
+        ca.write_text("fixture")
+        with mock.patch.dict(os.environ,self.env,clear=True):
+            api = create_app(database_ca=ca)
+        with (mock.patch("app.keycloak.Keycloak.ready",return_value=True),
+              mock.patch("app.database.MembershipResolver.ready",
+                         side_effect=[True,False,ConnectionError(self.password),True]),
+              TestClient(api,base_url=self.origin,client=("127.0.0.1",443)) as client,
+              self.assertLogs("sentinel.http","WARNING") as logs):
+            for status in (200,503,503,200):
+                reply = client.get("/ready")
+                self.assertEqual(reply.status_code,status)
+                self.assertNotIn(self.password,reply.text)
+        self.assertNotIn(self.password,str(logs.output))
+
 
 del Fixture

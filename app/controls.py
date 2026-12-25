@@ -1,9 +1,44 @@
 """Single-process development controls. No persistence or cross-replica guarantees."""
 from collections import deque
+from math import ceil
 from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
+
+
+class BrowserQuota:
+    """Atomic sliding windows across all scopes, local to one development process."""
+
+    def __init__(self, clock=monotonic):
+        self.clock = clock
+        self.lock = Lock()
+        self.windows = {}
+
+    def login(self, address: str) -> int:
+        return self._charge({("login", address): 10})
+
+    def interactive(self, grant) -> int:
+        return self._charge({("actor", grant.tenant, grant.actor): 60,
+                             ("tenant", grant.tenant): 300})
+
+    def _charge(self, scopes) -> int:
+        with self.lock:
+            now = self.clock()
+            for key, events in list(self.windows.items()):
+                while events and events[0] <= now - 60:
+                    events.popleft()
+                if not events:
+                    del self.windows[key]
+            wait = 0
+            for key, limit in scopes.items():
+                events = self.windows.get(key, ())
+                if len(events) >= limit:
+                    wait = max(wait, 1, ceil(events[0] + 60 - now))
+            if not wait:
+                for key in scopes:
+                    self.windows.setdefault(key, deque()).append(now)
+            return wait
 
 
 @dataclass(frozen=True)
@@ -26,6 +61,7 @@ class Limits:
         self.times = deque()
         self.pending = {}
         self.total = Usage(0, 0)
+        self.unconfirmed = Usage(0, 0)
         self.frozen = False
 
     def reserve(self, maximum: Usage):
@@ -44,12 +80,23 @@ class Limits:
             self.times.append(now)
             return ticket
 
-    def settle(self, ticket, actual: Usage):
+    def abandon(self, ticket, *, dispatched: bool):
+        """Only release the charge when we know the provider never received the call."""
+        with self.lock:
+            reserved = self.pending.pop(ticket)
+            if dispatched:
+                self.unconfirmed = Usage(self.unconfirmed.tokens + reserved.tokens,
+                                         self.unconfirmed.micro_usd + reserved.micro_usd)
+            else:
+                self.total = Usage(self.total.tokens - reserved.tokens,
+                                   self.total.micro_usd - reserved.micro_usd)
+
+    def settle(self, ticket, actual: Usage, *, over_limit=False):
         with self.lock:
             reserved = self.pending.pop(ticket)
             self.total = Usage(self.total.tokens-reserved.tokens+actual.tokens,
                                self.total.micro_usd-reserved.micro_usd+actual.micro_usd)
-            if actual.tokens > reserved.tokens or actual.micro_usd > reserved.micro_usd:
+            if over_limit or actual.tokens > reserved.tokens or actual.micro_usd > reserved.micro_usd:
                 self.frozen = True
                 raise PermissionError("Usage exceeded reservation")
 

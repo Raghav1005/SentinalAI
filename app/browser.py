@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from secrets import compare_digest, token_urlsafe
 from time import monotonic
 from typing import Protocol
+from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 from app.auth import Login, consume
 from app.policy import Grant
+from app.controls import BrowserQuota
 
 CHALLENGE = "__Host-challenge"
 SESSION = "__Host-session"
@@ -17,7 +19,8 @@ COOKIE = dict(secure=True, httponly=True, samesite="lax", path="/")
 
 class Identity(Protocol):
     async def exchange(self, code: str, login: Login) -> tuple[str, str]: ...
-    async def resolve(self, subject: tuple[str, str]) -> Grant: ...
+    async def resolve(self, subject: tuple[str, str], *, request_id: UUID,
+                      previous: Grant | None = None) -> Grant: ...
     async def revoke(self, subject: tuple[str, str]) -> None: ...
 
 
@@ -36,9 +39,18 @@ class Session:
 def install(api, settings, identity: Identity | None):
     pending: dict[str, Login] = {}
     sessions: dict[str, Session] = {}
+    quota = BrowserQuota()
 
-    async def resolve(subject):
-        grant = await identity.resolve(subject)
+    def enforce(wait):
+        if wait:
+            raise HTTPException(429, headers={"Retry-After": str(wait)})
+
+    async def resolve(request, subject, previous=None):
+        try:
+            grant = await identity.resolve(subject, request_id=UUID(request.state.request_id),
+                                           previous=previous)
+        except ConnectionError:
+            raise HTTPException(503) from None
         if not isinstance(grant, Grant) or not grant.active or grant.role not in {"A","S","V"}:
             raise HTTPException(403)
         return grant
@@ -47,6 +59,7 @@ def install(api, settings, identity: Identity | None):
     async def login(request: Request):
         if identity is None:
             raise HTTPException(503)
+        enforce(quota.login(request.client.host))
         now = monotonic()
         for key in list(pending):
             if pending[key].expires <= now:
@@ -75,7 +88,7 @@ def install(api, settings, identity: Identity | None):
             subject = await identity.exchange(query["code"], challenge)
             if subject[0] != settings.issuer or not subject[1]:
                 raise PermissionError()
-            grant = await resolve(subject)
+            grant = await resolve(request, subject)
         except PermissionError:
             raise HTTPException(401) from None
         now = monotonic()
@@ -103,10 +116,15 @@ def install(api, settings, identity: Identity | None):
     @api.get("/v1/me")
     async def me(request: Request):
         sid, record = current(request)
+        enforce(quota.interactive(record.grant))
         try:
-            if await resolve(record.subject) != record.grant:
+            if await resolve(request, record.subject, record.grant) != record.grant:
                 raise HTTPException(403)
-        except (PermissionError, HTTPException):
+        except HTTPException as error:
+            if error.status_code == 403:
+                sessions.pop(sid, None)
+            raise
+        except PermissionError:
             sessions.pop(sid, None)
             raise HTTPException(403) from None
         if current(request)[1] is not record:

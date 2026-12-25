@@ -1,10 +1,27 @@
 from unittest import TestCase
 from unittest.mock import Mock
 from concurrent.futures import ThreadPoolExecutor
-from app.controls import Limits, Usage, audit
+from app.controls import BrowserQuota, Limits, Usage, audit
+from app.policy import Grant
+from uuid import uuid4
 
 
 class ControlsTests(TestCase):
+    def test_multi_scope_windows(self):
+        now = [0]
+        quota = BrowserQuota(lambda:now[0])
+        tenant = uuid4()
+        for _ in range(5):
+            actor = Grant(tenant,uuid4(),"S",1,True)
+            for _ in range(60):
+                self.assertEqual(quota.interactive(actor),0)
+            self.assertEqual(quota.interactive(actor),60)
+        sixth = Grant(tenant,uuid4(),"S",1,True)
+        self.assertEqual(quota.interactive(sixth),60)
+        self.assertEqual(quota.interactive(Grant(uuid4(),sixth.actor,"V",1,True)),0)
+        now[0] = 60
+        self.assertEqual(quota.interactive(sixth),0)
+
     def test_concurrent(self):
         limits = Limits(10, Usage(8, 6))
         def attempt(_):

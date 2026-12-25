@@ -6,17 +6,31 @@ from app.auth import verify_identity
 
 
 class Keycloak:
-    def __init__(self, settings, resolve, *, transport=None):
+    def __init__(self, settings, resolve, *, transport=None, issuer_ca=None):
+        import ssl
+        self.tls = ssl.create_default_context(cafile=issuer_ca) if issuer_ca else True
         self.settings = settings
         self.resolve = resolve
         self.transport = transport
+
+    async def ready(self) -> bool:
+        issuer = self.settings.issuer
+        async with httpx.AsyncClient(transport=self.transport, verify=self.tls, timeout=2,
+                                     trust_env=False, follow_redirects=False) as client:
+            response = await client.get(issuer+"/.well-known/openid-configuration")
+            metadata = response.raise_for_status().json()
+            base = issuer+"/protocol/openid-connect/"
+            return (metadata.get("issuer") == issuer
+                    and metadata.get("token_endpoint") == base+"token"
+                    and metadata.get("jwks_uri") == base+"certs"
+                    and metadata.get("revocation_endpoint") == base+"revoke")
 
     async def exchange(self, code, login):
         config = self.settings
         endpoint = config.issuer + "/protocol/openid-connect/"
         auth = (config.audience, config.oidc_client_secret)
         try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=3, trust_env=False,
+            async with httpx.AsyncClient(transport=self.transport, verify=self.tls, timeout=5, trust_env=False,
                                          follow_redirects=False) as client:
                 response = await client.post(endpoint+"token", auth=auth, data={
                     "grant_type":"authorization_code", "code":code,

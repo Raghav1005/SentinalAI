@@ -52,3 +52,9 @@ backup*.sql
 *.backup.sql
 *.bak
 *.backup
+
+# Local inference artifacts
+*.onnx
+*.onnx.data
+*.safetensors
+.models/
