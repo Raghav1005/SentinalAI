@@ -17,6 +17,7 @@ from app.core.config import load_settings
 LOG = logging.getLogger("sentinel.http")
 LIMIT = 65536
 AUTH_ACTIONS = {
+    "/v1/knowledge/search": "session",
     "/v1/auth/login": "challenge", "/v1/auth/callback": "callback",
     "/v1/me": "session", "/v1/auth/logout": "logout",
 }
@@ -131,7 +132,7 @@ async def lifespan(app):
         app.state.started = False
 
 
-def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port=5432):
+def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port=5432, knowledge=None):
     settings = load_settings()
     record_event = None
     resolver = None
@@ -151,7 +152,7 @@ def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port
                   redirect_slashes=False)
     api.add_middleware(Boundary, origin=settings.origin, record_event=record_event)
     from app.browser import install
-    install(api, settings, identity)
+    install(api, settings, identity, knowledge=knowledge)
 
     @api.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):

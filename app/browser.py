@@ -36,7 +36,7 @@ class Session:
         return now - self.created >= 28800 or now - self.seen >= 900
 
 
-def install(api, settings, identity: Identity | None):
+def install(api, settings, identity: Identity | None, *, knowledge=None):
     pending: dict[str, Login] = {}
     sessions: dict[str, Session] = {}
     quota = BrowserQuota()
@@ -133,13 +133,29 @@ def install(api, settings, identity: Identity | None):
         return dict(actor=record.grant.actor, tenant=record.grant.tenant,
                     role=record.grant.role, csrf=record.csrf)
 
-    @api.post("/v1/auth/logout")
-    async def logout(request: Request):
-        sid, record = current(request)
+    def require_csrf(request, record):
         csrf = request.headers.getlist("x-csrf-token")
         if (request.headers.getlist("origin") != [settings.origin] or len(csrf) != 1
                 or not csrf[0].isascii() or not compare_digest(csrf[0], record.csrf)):
             raise HTTPException(403)
+
+    if knowledge is not None:
+        from app.rag.api import install_search
+
+        async def authenticate(request):
+            _, record = current(request)
+            require_csrf(request, record)
+            await me(request)
+            if record.grant.role != "S":
+                raise HTTPException(403)
+            return record
+
+        install_search(api, knowledge, authenticate, current)
+
+    @api.post("/v1/auth/logout")
+    async def logout(request: Request):
+        sid, record = current(request)
+        require_csrf(request, record)
         sessions.pop(sid)
         await identity.revoke(record.subject)
         reply = Response(status_code=204)

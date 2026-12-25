@@ -51,6 +51,36 @@ class BrowserTests(TestCase):
         self.assertEqual(self.http.get("/v1/me").status_code,401)
         self.idp.revoke.assert_awaited_once()
 
+    def test_assigned_knowledge_search(self):
+        from app.rag.api import SearchService
+        from app.rag.search import Answer
+
+        path = "/v1/knowledge/search"
+        item = dict(incident_id=str(uuid4()), query="login")
+        self.assertEqual(self.http.post(path, json=item).status_code, 404)
+        engine = mock.Mock()
+        engine.search.return_value = Answer(evidence=(), query_kind="general",
+                                             context_tokens=0, timings_ms={})
+        assignment = mock.Mock(return_value=True)
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            api = create_app(identity=self.idp, knowledge=SearchService(engine, assignment))
+        self.http = self.enterContext(TestClient(api, base_url=self.origin,
+                                      client=("127.0.0.1", 1234), follow_redirects=False))
+        self.assertEqual(self.http.post(path, json=item).status_code, 401)
+        self.http.get(self.start())
+        csrf = self.http.get("/v1/me").json()["csrf"]
+        headers = {"origin": self.origin, "x-csrf-token": csrf}
+        self.assertEqual(self.http.post(path, json=item).status_code, 403)
+        self.assertEqual(self.http.post(path, headers=headers,
+                         json=item | {"tenant_id": str(uuid4())}).status_code, 422)
+        engine.search.assert_not_called()
+        self.assertEqual(self.http.post(path, json=item, headers=headers).status_code, 200)
+        self.assertEqual(engine.search.call_args.args, (self.grant, "login"))
+        assignment.side_effect = [True, False]
+        self.assertEqual(self.http.post(path, json=item, headers=headers).status_code, 403)
+        self.idp.resolve.return_value = replace(self.grant, version=2)
+        self.assertEqual(self.http.post(path, json=item, headers=headers).status_code, 403)
+
     def test_wrong_state(self):
         path = self.start()
         self.assertEqual(self.http.get(path+"x").status_code,401)

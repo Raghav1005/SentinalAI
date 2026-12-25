@@ -6,6 +6,15 @@ Report suspected credential exposure privately to the operator and revoke the af
 
 ## Browser flows
 
+Phase 2 is limited to synthetic inputs. Keep live imports and external
+inference disabled. See [knowledge controls](docs/architecture-decisions/004-knowledge-retrieval.md).
+Use separate Qdrant writer and read-only credentials. Vector data and
+metadata are sensitive. Require PostgreSQL authorization before vector
+search and before releasing spans. Never render a retrieved passage as
+HTML or instructions. No security decision may rely on vector similarity.
+Failed inspection, unavailable scanning or a missing incident assignment
+must not enable retrieval. An approved source still requires publication.
+
 Use the isolated [Keycloak runtime](docs/architecture-decisions/003-keycloak-runtime.md)
 for development. Verify the final image ID with Docker Scout and the HTTPS
 fixture before use. The source images are build inputs only. Do not expose

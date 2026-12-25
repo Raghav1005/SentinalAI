@@ -1,5 +1,39 @@
 # SentinelAI implementation progress
 
+## Phase 2 — Local synthetic retrieval acceptance, 25 December 2026
+
+Ingestion checkpoint e980de6 was pushed and verified on develop. This
+checkpoint adds app/rag, app/evaluation/retrieval.py, the opt-in search
+boundary in app/api.py and app/browser.py, infrastructure/qdrant,
+scripts/prepare_rag.py, qdrant_fixture.py, verify_rag.py, browser and RAG
+tests, README, SECURITY, decision 004 and docs/phase-2-verification.md.
+
+- [x] Versioned chunks, LangChain Core documents and embeddings, local
+  MiniLM dense and hashed lexical vectors, separate TLS Qdrant collections,
+  incremental upserts, hash reconciliation and stale point cleanup.
+- [x] SQL role, tenant and private actor filters before and after search.
+  Exact identifiers, metadata, bounded rewriting, RRF, pair reranking,
+  context selection, structured extractive answers, span validation,
+  optional gateway selection and rejection of fabricated responses.
+- [x] Browser tests for session, CSRF, assignment revocation and tenant
+  override rejection. The route requires trusted assignment wiring.
+- [x] Full pytest 233 passed, 13 subtests passed, 0 failed, 0 skipped in
+  28.76 seconds. Exit 0 with ignored pyreadline3 cleanup error. Live
+  verify_foundation, verify_ingestion, verify_budget and verify_rag --scan
+  passed. Docker Scout reported zero vulnerable packages in the minimal
+  Qdrant image. The stock image had 65 findings and is excluded.
+- [x] Four modes each scored 1.0 recall@3 on six eligible queries and
+  abstained on one withdrawn identifier. The seven-source integration
+  fixture simulated document scanning, safety models and generation.
+  See docs/phase-2-verification.md for methodology and measured timings.
+
+Owner scope is synthetic development only. No real inputs or live imports.
+The independent cached classifier probe remains at REVIEW for synthetic KEV.
+Production qualification, human-reviewed benchmarks, private scanner and
+retention settings, durable scheduler integration and real source validation
+remain open. Stop here. Next authorized phase would be Phase 3 security
+event processing. Do not start until instructed.
+
 ## Phase 2.2–2.3 — Synthetic ingestion and publication schema, 25 December 2026
 
 Resumed develop from d2a65a7. The owner selected synthetic fixtures and

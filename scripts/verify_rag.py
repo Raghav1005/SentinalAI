@@ -1,0 +1,202 @@
+"""Synthetic end-to-end acceptance. Real TLS SQL, Qdrant and CPU models. No generation."""
+import argparse
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from functools import partial
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from uuid import uuid4
+
+from qdrant_client.http.exceptions import UnexpectedResponse
+
+from app.database import connect
+from app.evaluation.retrieval import measure
+from app.guardrails.pipeline import Pipeline
+from app.ingestion import documents as docs
+from app.ingestion.updates import Inbox, Update, ingest
+from app.ingestion.attack import ApprovedSnapshot, Quarantined
+from app.policy import Grant
+from app.llm_gateway.gateway import Response, Pricing
+from app.llm_gateway.routing import Route
+from app.rag.answer import answer
+from app.rag.catalog import Catalog
+from app.rag.index import Writer, Reader, PUBLIC
+from app.rag.models import MiniLM
+from app.rag.search import Retrieval, Options
+from scripts.qdrant_fixture import qdrant
+from scripts.identity_fixture import provision
+from scripts.verify_identity import database, seed, image, execute, require, ROOT
+from scripts.verify_ingestion import check, check_advisories, denied
+
+RULE = "59d42c31-031d-4ee0-8c42-01ab7431fed0"
+DATE = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def evaluate(engine, analyst):
+    queries = [
+        ("What protects passwords in storage?", {"owasp"}),
+        ("Which events record failed logon attempts?", {"sigma"}),
+        ("How often should the team review access permissions?", {"policy"}),
+        ("Which incident affected the backup server?", {"incident"}),
+        ("T9999", {"attack"}),
+        ("CVE-2020-0001", {"nvd", "kev"}),
+        ("CVE-2020-0000", set()),
+    ]
+    for mode, rerank in (("dense", 0), ("lexical", 0), ("hybrid", 0), ("hybrid", 12)):
+        rows, times = [], []
+        for query, relevant in queries:
+            result = engine.search(analyst, query, Options(mode=mode, rerank=rerank))
+            sources = [c.source for c in result.evidence]
+            require(len(set(sources)) == len(sources), "Expected one record per fixture source")
+            rows.append((relevant, sources))
+            times.append(result.timings_ms["total"])
+        print("synthetic-rag-v1", mode, rerank, json.dumps(
+            dict(metrics=[measure(rows, k) for k in (1, 3, 5)], median_ms=sorted(times)[3])), flush=True)
+
+
+def exercise(factory, actors, clients, root):
+    importer, admin, outsider, analyst, peer, foreign = actors
+    check(factory, importer, admin, outsider)
+    check_advisories(factory, importer, admin, outsider)
+    catalog = Catalog(factory)
+    encoder = MiniLM(ROOT / ".models")
+    writer = Writer(clients[0])
+    writer.initialize(encoder)
+    try:
+        clients[1].delete(collection_name=PUBLIC, points_selector=[str(uuid4())])
+    except UnexpectedResponse as exc:
+        require(exc.status_code in (401, 403), "Unexpected Qdrant failure")
+    else:
+        raise RuntimeError("Reader gained write permissions")
+
+    def clean(_):
+        return False
+
+    pipeline = Pipeline(anonymize=str, injection=clean, jailbreak=clean, toxicity=clean, secrets=clean)
+    engine = Retrieval(catalog, Reader(clients[1]), encoder, pipeline)
+
+    incoming, vault = root/"incoming", root/"quarantine"
+    incoming.mkdir()
+    vault.mkdir()
+    import secrets
+    inbox = Inbox(importer.tenant, incoming, vault, secrets.token_bytes(32))
+
+    def add(source, text, key, day=1):
+        raw = text.encode()
+        snap = ApprovedSnapshot(importer.tenant, importer.actor, source, sha256(raw).hexdigest(),
+                                f"{day:040x}")
+        manifest = docs.Manifest(snap, key, DATE, DATE.replace(day=day), "access", "linux",
+                                 analyst.actor if source in (docs.POLICY, docs.REPORT) else None)
+        suffix = {docs.SIGMA: ".yml", docs.OWASP: ".md"}.get(source, ".txt")
+        item = Update(manifest, snap.digest + suffix)
+        (incoming/item.filename).write_bytes(raw)
+        send = partial(ingest, factory, importer, inbox, item, pipeline=pipeline)
+        require(send(lambda _: False) == "quarantined", "Scanner failure passed")
+        require(send(lambda _: True) == "pending_review", "Missing pending item")
+        review = partial(docs.review, factory, admin, docs.SOURCES[source], snap.digest)
+        denied(PermissionError, docs.review, factory, outsider, docs.SOURCES[source], snap.digest)
+        denied(PermissionError, docs.review, factory, importer, docs.SOURCES[source], snap.digest)
+        require(review()[1] == snap.revision, "Wrong revision")
+        review(approve=True)
+
+    add(docs.OWASP, "# Password storage\nProtect stored passwords with a salted password hash.", "passwords")
+    add(docs.SIGMA, f"title: Failed logon attempts\nid: {RULE}\nlogsource:\n  product: linux\n"
+        "detection:\n  selection:\n    event: failed logon\n  condition: selection", RULE)
+    add(docs.POLICY, "The team reviews access permissions every quarter.", "access-policy")
+    add(docs.REPORT, "The backup server experienced a storage failure during maintenance.", "backup")
+    require(len(list(vault.glob("*.sealed"))) == 4, "Missing quarantine")
+    for source in ("attack", "nvd", "kev", "owasp", "sigma", "policy", "incident"):
+        count = catalog.publish(admin, source, writer, encoder, pipeline)
+        require(count == 1, "Unexpected publication count for " + source)
+    print("PASS seven sources, approvals, sealed reader and reconciled publication", flush=True)
+    query = "review access permissions"
+    search = partial(engine.search, options=Options(rerank=0, dense_min=-1), source="policy")
+    answer = search(analyst, query)
+    require(len(answer.evidence) == 1, "Missing permitted evidence")
+    citation, = answer.evidence
+    verify_generation(engine, analyst, query, citation)
+    for user in (peer, foreign):
+        require(not search(user, query).evidence, "ACL leakage")
+        denied(PermissionError, engine.validate, user, answer.evidence)
+    denied(PermissionError, search, replace(analyst, version=2), query)
+    denied(PermissionError, search, admin, query)
+    denied(PermissionError, engine.validate, analyst, (citation.model_copy(update={"quote": "changed"}),))
+    require(not search(analyst, query, platform="windows").evidence, "Platform mismatch")
+    require(not search(analyst, query, category="other").evidence, "Category mismatch")
+    require(engine.search(analyst, "failed logon", identifier=RULE,
+                          options=Options(rerank=0, dense_min=-1)).evidence, "Missing rule")
+    evaluate(engine, analyst)
+    for identifier, sources in (("T9999", {"attack"}), ("CVE-2020-0001", {"kev", "nvd"}),
+                                ("CVE-2020-0000", set()), (RULE, {"sigma"})):
+        result = engine.search(analyst, identifier)
+        require({c.source for c in result.evidence} == sources, "Exact identifier mismatch")
+    add(docs.POLICY, "Access permissions require a monthly review.", "access-policy", day=2)
+    require(not search(analyst, query).evidence, "Stale vector visible")
+    denied(PermissionError, engine.validate, analyst, answer.evidence)
+    catalog.publish(admin, "policy", writer, encoder, pipeline)
+    require("monthly" in search(analyst, query).text, "New version missing")
+    catalog.revoke(admin, citation.document_id)
+    require(not search(analyst, query).evidence, "Revocation missed")
+    require(not catalog.publish(admin, "policy", writer, encoder, pipeline), "Revoked version returned")
+    require(clients[1].count("knowledge_private_v1", exact=True).count == 1,
+            "Superseded private points remain")
+    print("PASS tenant, actor, version, metadata, citation and revocation checks", flush=True)
+
+
+def verify_generation(engine, analyst, query, citation):
+    class Provider:
+        forged = False
+
+        def upper_bound(self, text):
+            return len(text.encode())
+
+        async def generate(self, text, max_output):
+            require(citation.quote in text, "Missing evidence")
+            summary = "Unsupported" if self.forged else citation.quote
+            return Response(json.dumps(dict(summary=summary, uncertainty="extractive")), 100, 32)
+
+    provider = Provider()
+    routes = {analyst.tenant: Route(provider, Pricing(100, 100))}
+
+    def run():
+        return asyncio.run(answer(engine, analyst, query, routes=routes, source="policy",
+                                  options=Options(rerank=0, dense_min=-1)))
+
+    require(run().evidence == (citation,), "Missing gateway evidence")
+    provider.forged = True
+    denied(PermissionError, run)
+    print("PASS budgeted mock generation and rejection of unsupported claims", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scan", action="store_true")
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="rag-check-") as folder:
+        root = Path(folder)
+        provision(root)
+        tenant, other = uuid4(), uuid4()
+        actors = [Grant(t, uuid4(), r, 1, True) for t, r in
+                  ((tenant, "I"), (tenant, "A"), (other, "A"), (tenant, "S"), (tenant, "S"), (other, "S"))]
+        grants = [(str(uuid4()), str(g.tenant), str(g.actor), g.role) for g in actors]
+        with (qdrant(root/"vectors", scan_image=args.scan) as clients,
+              database(root, image("postgres", "16-alpine")) as cid):
+            port = seed(cid, root, grants)
+            for number in range(4, 8):
+                path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
+                execute(cid, path.read_text(encoding="utf8"))
+            execute(cid, "INSERT INTO sentinel.budget_policy "
+                    "(tenant_id,request_tokens,request_micro,daily_actor_micro,monthly_micro,monthly_tokens,actor_rpm) "
+                    "SELECT DISTINCT tenant_id,4096,100,1000,1000,20000,10 FROM sentinel.memberships;")
+            config = SimpleNamespace(db_host="127.0.0.1",
+                                     db_password=(root/"db_password").read_text(encoding="ascii"))
+            exercise(partial(connect, config, root/"db"/"tls.crt", port), actors, clients, root)
+    print("PASS isolated RAG cleanup. Scanner and guardrail models simulated.")
+
+
+if __name__ == "__main__":
+    main()

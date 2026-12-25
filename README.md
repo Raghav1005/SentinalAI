@@ -1,8 +1,47 @@
 # SentinelAI
 
-Phase 1 is verified for local development with synthetic data. Phase 2
-offline ingestion has started. Live AI and production deployment remain disabled.
+Phases 1 and 2 have local synthetic verification. Live imports, generation
+providers and production deployment remain disabled.
 See IMPLEMENTATION_PROGRESS.md for verification limits.
+
+### Phase 2 knowledge and retrieval
+
+Use the Windows x64 Python 3.13 virtual environment and Linux amd64 Docker
+Desktop. From the repository root, prepare the locked dependencies and
+public model artifacts, then run the synthetic checks.
+
+~~~powershell
+python -m pip install --require-hashes -r infrastructure/requirements-win-py313.lock
+python -m scripts.verify_runtime
+python -m scripts.prepare_rag
+docker pull postgres:16-alpine
+python -m pytest -q
+python -m scripts.verify_rag --scan
+~~~
+
+The first model preparation downloads about 182 MB into the ignored .models
+directory. The first Qdrant build fetches a SHA-256 pinned release archive
+and the pinned Alpine image. Docker Scout may require sign-in. The runner
+starts disposable TLS services, applies migrations 001–007 to an empty
+database, loads synthetic fixtures, compares retrieval modes and tests
+access denial, withdrawals, publication and citation checks. The embedding
+and reranking models run locally. Scanning of documents, guardrail model
+responses and generation are simulated in this runner. See
+[decision 004](docs/architecture-decisions/004-knowledge-retrieval.md)
+and the [development report](docs/phase-2-verification.md).
+
+The opt-in FastAPI route `POST /v1/knowledge/search` requires a trusted
+`SearchService(engine, assigned)` passed to `create_app(knowledge=...)`.
+The assignment callback must resolve the analyst and incident relationship
+from a trusted backend. No route is registered by default. Require the
+analyst session cookie, exact Origin, X-CSRF-Token and JSON with
+`incident_id` (UUID) and `query`. Optional filters are `source`, `identifier`,
+`platform` and `category`. The caller cannot specify a tenant or role.
+The response contains evidence with exact quotes, source and version,
+document and chunk IDs, hashes and offsets, plus query type, context count
+and stage timings. Empty evidence is an abstention. Return 401 for missing
+sessions, 403 for denied access, 422 for invalid fields, 429 on quota
+exhaustion and 503 on service failure. No upload endpoint is installed.
 
 Run `python -m pytest -q tests/unit/test_attack_import.py` for the offline
 Enterprise ATT&CK staging tests. The internal `app.ingestion.attack.stage`
@@ -10,7 +49,7 @@ function accepts bytes only from a trusted caller responsible for quarantine
 storage, independent snapshot approval, current grants, malware scanning,
 local guardrails and durable audit. Never generate the expected digest from
 the incoming file. A successful batch is pending review with empty access
-lists. No upload route, publication or search is enabled.
+lists. A separate administrator publication step is required for search.
 
 Run `python -m scripts.verify_ingestion` with Docker Desktop and a local
 postgres:16-alpine image. This uses disposable TLS PostgreSQL, synthetic
@@ -41,7 +80,7 @@ An approved NVD page contributes only its listed IDs. Newest modification per
 ID wins, including rejection markers. For KEV, only approve complete catalogs.
 Absence from the newest approved catalog hides the prior entry. Conflicting
 ties are hidden. The current function is an administrative preview with no
-publication rights. No automatic synchronization or retrieval is enabled.
+publication rights. The local schedule requires explicit configuration.
 
 ### Windows public feed compatibility check
 
@@ -297,7 +336,7 @@ The wheel hash covers Starlette only. Full dependency locking is pending.
 ~~~powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --require-hashes --no-deps -r infrastructure/starlette.txt
-.\.venv\Scripts\python.exe -m pip install -c infrastructure/constraints-win-py313.txt ".[test,guardrails]"
+.\.venv\Scripts\python.exe -m pip install -c infrastructure/constraints-win-py313.txt ".[test,guardrails,rag]"
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m scripts.verify_runtime
 .\.venv\Scripts\python.exe -m pytest -q
