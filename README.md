@@ -51,6 +51,15 @@ Use only approved public or synthetic data. The model loader uses cached
 artifacts only. A denial returns a nonzero exit even when other checks pass.
 The current candidate flags a benign KEV remediation instruction.
 
+Run `python -m scripts.verify_kev_context` with the same cache and AMSI
+to compare the default detector with an experimental input format. It runs
+28 synthetic probes per mode and checks a complete synthetic KEV catalog
+in memory. Only the experimental injection and jailbreak checks receive
+the quoted, labeled requiredAction field. The combined record still passes
+through the default checks. Any classification error or quarantine in
+either mode returns exit 1. A pending record still requires human review.
+This command never changes the active policy or persists records.
+
 To test a reviewed local JSON file, supply all four options. Choose
 `--source attack`, `--source nvd` or `--source kev`, plus `--file`,
 `--revision` and `--sha256` from an independent approved manifest. Never

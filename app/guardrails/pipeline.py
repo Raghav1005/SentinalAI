@@ -65,6 +65,10 @@ class Pipeline:
         self.checks = (secrets, injection, jailbreak)
         self.toxicity = toxicity
 
+    def inspect_remediation(self, text: str) -> str:
+        """Use the standard policy unless evaluating a field-specific detector."""
+        return self.inspect(text)
+
     def inspect(self, text):
         try:
             raw = normalized_text(text)

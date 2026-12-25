@@ -101,9 +101,11 @@ def _parse(raw: bytes, snapshot: ApprovedSnapshot, pipeline: Pipeline) -> Batch:
                 raise ValueError()
             published = datetime.combine(added, datetime.min.time(), UTC)
             updated = released
-            fields = ("vendorProject", "product", "vulnerabilityName", "shortDescription", "requiredAction")
-            text = pipeline.inspect("\n".join([pipeline.inspect(obj[k]) for k in fields] +
-                                              ["Due " + due.isoformat()]))
+            fields = ("vendorProject", "product", "vulnerabilityName", "shortDescription")
+            parts = [pipeline.inspect(obj[k]) for k in fields]
+            parts.append(pipeline.inspect_remediation(obj["requiredAction"]))
+            parts.append("Due " + due.isoformat())
+            text = pipeline.inspect("\n".join(parts))
             url = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=" + key
         identity = uuid5(NAMESPACE_URL, f"{snapshot.tenant}/{snapshot.source}/{key}")
         records.append(Advisory(identity, key, url, published, updated, text,

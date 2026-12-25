@@ -1,5 +1,41 @@
 # SentinelAI implementation progress
 
+## Phase 1 runtime review and Phase 2.2 KEV evaluation — 25 December 2026
+
+Resumed develop at verified origin/develop 44ed2c5 with an existing untracked
+scripts/verify_kev_context.py. Remote Raghav1005/SentinalAI already exists.
+Use git log -1 and git ls-remote --heads origin develop for this checkpoint.
+Phase 1 remains partially complete. No deployment or release approval.
+
+- [x] Windows Python virtual environment, pip check clean. Full pytest
+  190 passed, 13 subtests passed, 0 failed, 0 skipped in 57.86 s. One
+  Starlette TestClient deprecation warning and ignored pyreadline3 shutdown
+  error after the summary. Exit 0. Live scripts.verify_ingestion passed
+  both PostgreSQL checks including tenant isolation, withdrawal and cleanup.
+- [x] Docker 29.5.3 scripts.verify_compose --patched-java ran against
+  disposable infrastructure. Health, SQL isolation, HTTPS login, two
+  tenants, replay, CSRF, revocation, logout, denial audit and cleanup passed.
+  Scout passed PostgreSQL 82e144dcfd35. Trial Keycloak e72fbcf1f4ea reported
+  0 critical, 0 high, 25 medium, 3 low across 14 packages. Overall exit 1.
+  Scout listed 27 findings without fixes and bundled OpenTelemetry API
+  1.62.0 (CVE-2026-118259) with fix 1.67.0. Trial results do not clear the
+  default image. The trial uses mutable package updates and was removed.
+- [x] app/guardrails/pipeline.py and app/ingestion/advisories.py retain
+  default inspection for requiredAction. Only scripts/verify_kev_context.py
+  experiments with field context. README and tests/unit/test_kev_context.py
+  cover scope, masking, error handling and whole-record inspection.
+  kev-context-v2 cached CPU classifier on 14 benign and 14 unsafe synthetic
+  probes per mode recorded raw FP 4 FN 0 and contextual FP 0 FN 0.
+  The initial 16 informed selection. The extra 12 include mixed instructions.
+  Contextual mixed probe p50 241.57 ms and p95 307.91 ms (6 observations).
+  AMSI and cached models on a synthetic KEV catalog produced raw quarantine
+  and contextual pending_review. Overall exit 1 by design. No promotion.
+- [ ] Next evaluate a supported Keycloak build with the updated telemetry
+  dependency and repeat scan and identity checks. Residual findings require
+  security review. Keep the default policy until independent labeled
+  guidance and approved source snapshots with trusted digests are available.
+  Broader safety evaluation, real-feed compatibility and indexing remain open.
+
 ## Phase 2.2 PostgreSQL passed, candidate evaluation open — 25 December 2026
 
 Owner ran scripts.verify_ingestion with PostgreSQL digest
