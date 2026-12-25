@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import re
 from uuid import UUID
+from typing import Literal
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +14,16 @@ from starlette.responses import JSONResponse
 
 from app.events.normalize import Source
 from app.events.service import Events, Conflict, Limited, Stale
+
+
+class StartRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal["triage", "verification"]
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "reject", "escalate", "request_investigation"]
 
 
 class Assignment(BaseModel):
@@ -64,7 +75,10 @@ async def invoke(fn, *args, **kwargs):
 
 class EventEndpoints:
     """Startup supplies SHA-256 digests of random 256-bit fixture tokens."""
-    def __init__(self, service: Events, sources: dict[str, Source]):
+    def __init__(self, service: Events, sources: dict[str, Source], *, runs=None):
+        if runs is not None and runs.events is not service:
+            raise ValueError("Mismatched investigation service")
+        self.runs = runs
         self.service = service
         self.sources = dict(sources)
         if any(not re.fullmatch("[a-f0-9]{64}", key) or src.grant.role != "I"
@@ -87,7 +101,7 @@ class EventEndpoints:
                 raise HTTPException(415)
             return await invoke(service.ingest, source, command(request), await request.body(), media)
 
-        async def browser(request, fn, *args, **kwargs):
+        async def browser(request, fn, *args, response_status=200, **kwargs):
             _, record = current(request)
             if request.method != "GET":
                 csrf(request, record)
@@ -96,7 +110,7 @@ class EventEndpoints:
             if current(request)[1] is not record:
                 raise HTTPException(401)
             headers = {"ETag": f'"{result["revision"]}"'} if isinstance(result, dict) else {}
-            return JSONResponse(result, headers=headers)
+            return JSONResponse(result, headers=headers, status_code=response_status)
 
         @api.get("/v1/incidents")
         async def incidents(request: Request, status: str | None = None, level: str | None = None,
@@ -114,11 +128,14 @@ class EventEndpoints:
                            cursor: UUID | None = None, limit: int = 50):
             return await browser(request, service.timeline, incident, after=after, cursor=cursor, limit=limit)
 
-        async def update(request, incident, body):
+        def revision(request):
             tag = header(request, "if-match")
             if not re.fullmatch(r'"[1-9][0-9]{0,17}"', tag):
                 raise HTTPException(400)
-            return await browser(request, service.update, incident, int(tag[1:-1]), command(request),
+            return int(tag[1:-1])
+
+        async def update(request, incident, body):
+            return await browser(request, service.update, incident, revision(request), command(request),
                                  **body.model_dump())
 
         @api.patch("/v1/incidents/{incident}/assignment")
@@ -128,3 +145,29 @@ class EventEndpoints:
         @api.patch("/v1/incidents/{incident}/status")
         async def disposition(request: Request, incident: UUID, body: Disposition):
             return await update(request, incident, body)
+
+        runs = self.runs
+        if runs is None:
+            return
+
+        @api.post("/v1/incidents/{incident}/runs", status_code=202)
+        async def start(request: Request, incident: UUID, body: StartRun):
+            return await browser(request, runs.start, incident, revision(request), command(request),
+                                 body.reason, response_status=202)
+
+        @api.get("/v1/runs/{run}")
+        async def progress(request: Request, run: UUID):
+            return await browser(request, runs.status, run)
+
+        @api.post("/v1/runs/{run}/cancel", status_code=202)
+        async def cancel(request: Request, run: UUID):
+            return await browser(request, runs.status, run, command(request), response_status=202)
+
+        @api.get("/v1/reports/{run}")
+        async def read_report(request: Request, run: UUID):
+            return await browser(request, runs.report, run)
+
+        @api.post("/v1/reports/{run}/reviews", status_code=201)
+        async def review(request: Request, run: UUID, body: Decision):
+            return await browser(request, runs.report, run, revision(request), command(request),
+                                 body.decision, response_status=201)

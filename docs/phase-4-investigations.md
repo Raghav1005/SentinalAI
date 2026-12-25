@@ -4,9 +4,8 @@
 
 Call preview with a server-resolved analyst grant, incident UUID and
 expected revision. Supply the local Retrieval engine for contextual
-evidence. The separate Reviews service requires that engine. These are
-internal Python interfaces for synthetic fixtures. No browser endpoint
-or background runner is enabled.
+evidence. The separate Reviews service requires that engine. Use only synthetic fixtures. The browser routes require explicit
+registration and a separate worker.
 
 The supervisor checks the active assignment and incident revision.
 Missing observations and truncated alerts go directly to risk and
@@ -44,7 +43,7 @@ require a new review. The service rechecks evidence in the transaction.
 Use resume without a decision to read the current draft. The first
 decision is final. Identical submissions replay, conflicting decisions
 fail and escalation drafts cannot be approved. A decision records
-intent only. Reinvestigation does not enqueue another job.
+intent only. The direct Reviews interface does not enqueue jobs.
 
 This is recovery at the review boundary. A crash during graph execution
 requires a fresh invocation. Each invocation has six logical evidence
@@ -53,10 +52,51 @@ final citation validation. Authorization checks and database internals
 are separate. The 120-second deadline is cooperative. Timings are
 milliseconds per node. No generative model is called.
 
+## Queued investigations
+
+Apply migrations 001 through 010. Construct Runs(Reviews(events, engine))
+using the tenant's trusted Events and Retrieval services. Register it
+with EventEndpoints(events, sources, runs=runs). In a dedicated process
+with the same tenant configuration call runs.serve(stop) with a threading
+Event. Setting the event drains the current delivery. The API process does
+not automatically launch a worker. The isolated tests drive claim and
+execute directly so they can interrupt individual deliveries.
+
+Use an authenticated assigned analyst session. All mutations need
+Origin, X-CSRF-Token and a UUID Idempotency-Key. Creation and review
+also require If-Match with the quoted incident revision. The run UUID
+is also the report identifier. The report's decision field contains the
+final disposition, while review_status describes the original draft.
+
+| Request | Result |
+| --- | --- |
+| POST /v1/incidents/{id}/runs | Send reason triage or verification. 202 returns run_id and status_url |
+| GET /v1/runs/{id} | 200 returns queued, running, ready, cancelled or failed |
+| POST /v1/runs/{id}/cancel | 202 cancels queued or active work |
+| GET /v1/reports/{id} | 200 returns the verified draft and decision, 409 before publication |
+| POST /v1/reports/{id}/reviews | 201 records approve, reject, escalate or request_investigation |
+
+The last option records reinvestigate and creates one linked child in
+the same transaction. Reuse the same command key to retry a submission.
+A different decision under that key conflicts. Replay still checks
+authorization and evidence. An incident revision change hides the old
+run. Only the originating analyst can retrieve the report.
+
+The tenant queue allows 50 waiting jobs and one active lease. A worker
+can reclaim an expired 130-second lease. The attempt number prevents an
+old worker from publishing after reassignment. Cancellation is checked
+at logical evidence reads and commit. In-flight I/O can finish. Timeout
+and connection failures that escape the graph are retried with jitter.
+The third failed delivery ends the job. The graph restarts from its
+beginning on redelivery. Read and time budgets currently reset per attempt.
+
+Migration 010 stores a reference-only report and timing metrics with
+the review digest. The API checks the digest, event fingerprints and
+current citation visibility before returning the draft or recording a
+decision. This path avoids regenerating a report during a browser request.
+
 ## Remaining work
 
-Add leased jobs with cancellation and fencing, intermediate checkpoints,
-retention cleanup, tenant concurrency limits, report versioning, protected
-HTTP routes, structured analyst notes, linked follow-up runs and broader
-agent evaluation. Recheck approval semantics and guidance relevance on
-reviewed datasets before enabling any real data.
+Add intermediate checkpoints, cumulative retry budgets, retention cleanup,
+redacted viewer reports, safe analyst notes, operational alerting and
+broader agent evaluation. Review relevance before enabling real data.

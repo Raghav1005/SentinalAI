@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Queued investigation and review API in progress
+
+Verified origin/develop at 0ffc5f84cece8d460014cf22ea256ef71eff1643.
+Migration 010 and app/runs.py add a bounded tenant queue, lease recovery,
+cancellation, report snapshots and atomic follow-up creation. The opt-in
+routes in app/events/api.py use browser session and CSRF checks. See
+docs/phase-4-investigations.md for limits and worker setup.
+
+319 tests and 13 subtests passed in 13.50 seconds, zero failures or skips.
+scripts.verify_events --https --investigate passed Keycloak, TLS, AMSI,
+CSRF, linked review replay and cancellation with simulated empty guidance.
+An additional --investigate run verified lease expiry, stale worker
+rejection and the delivery cap. scripts.verify_rag passed queued publication,
+approval replay and revocation using PostgreSQL and Qdrant with simulated
+scanner and guardrails. The worker loop was unit tested. The integration
+harness controlled deliveries directly. No production deployment.
+Next address intermediate recovery, cumulative budgets and retention.
+
 ## Phase 4 - Parallel retrieval and analyst review in progress
 
 Remote develop verified at 39b45b8a5a069582eaac649b81960931f5f2a289.

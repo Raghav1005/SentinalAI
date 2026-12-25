@@ -94,6 +94,26 @@ def check(factory, cid, actors, investigate=False):
                 and len(report["references"]) == 6, "Investigation preview")
         denied(PermissionError, preview, service, peer, incident, detail["revision"])
         print("PASS LangGraph assigned incident evidence preview", flush=True)
+        from app.runs import Runs, Reviews
+        engine = SimpleNamespace(search=lambda *a, **kw: SimpleNamespace(evidence=()))
+        jobs = Runs(Reviews(service, engine))
+        job = UUID(jobs.start(analyst, incident, detail["revision"], uuid4(), "verification")["run_id"])
+        def expire_lease():
+            execute(cid, f"""UPDATE sentinel.investigation_job
+                SET lease_until=clock_timestamp()-interval '1 second' WHERE run_id='{job}'""")
+        first = jobs.claim()
+        require(first.attempt == 1 and jobs.claim() is None, "Concurrent claim")
+        expire_lease()
+        second = Runs(Reviews(service, engine)).claim()
+        require(second.run == job and second.attempt == 2, "Lease recovery")
+        denied(Stale, jobs.execute, first)
+        require(jobs.status(analyst, job)["status"] == "running", "Old worker overwrote lease")
+        expire_lease()
+        require(jobs.claim().attempt == 3, "Last attempt")
+        expire_lease()
+        require(jobs.claim() is None and jobs.status(analyst, job)["status"] == "failed",
+                "Retry limit exceeded")
+        print("PASS lease recovery, stale worker rejection and three-attempt limit", flush=True)
 
     def transition(revision, state):
         return service.update(analyst, incident, revision, uuid4(), status=state, reason="test")["revision"]
@@ -148,7 +168,11 @@ def browser_check(root, users, port, factory, actors):
     secret = token_urlsafe(32)
     source = Source(importer, uuid4(), "windows", uuid4(), True)
     service = Events(factory, worker, Context(admin.tenant, changes={}), token_bytes(32), scan_public_json)
-    endpoints = EventEndpoints(service, {sha256(secret.encode()).hexdigest(): source})
+    from app.runs import Runs, Reviews
+    # Deliberately simulate unavailable guidance for the HTTPS escalation path.
+    empty = SimpleNamespace(search=lambda *a, **kw: SimpleNamespace(evidence=()))
+    runs = Runs(Reviews(service, empty))
+    endpoints = EventEndpoints(service, {sha256(secret.encode()).hexdigest(): source}, runs=runs)
     iid = root/"event-keycloak.id"
     subprocess.run(["docker", "build", "--network", "none", "--iidfile", str(iid),
                     str(ROOT/"infrastructure/keycloak")], timeout=300, check=True)
@@ -189,9 +213,44 @@ def browser_check(root, users, port, factory, actors):
         require(len(api.get(case+"/events").json()) == 1, "Timeline failed")
         headers = {"Origin": ORIGIN, "X-CSRF-Token": api.get("/v1/me").json()["csrf"],
                    "If-Match": '"2"', "Idempotency-Key": str(uuid4())}
+        path = case + "/runs"
+        payload = {"reason": "triage"}
+        require(api.post(path, headers=version, json=payload).status_code == 403, "Run CSRF")
+        start_headers = headers | {"Idempotency-Key": str(uuid4())}
+        started = api.post(path, headers=start_headers, json=payload)
+        require(started.status_code == 202, f"Run create {started.status_code}")
+        require(api.post(path, headers=start_headers, json=payload).json() == started.json(), "Run replay")
+        require(api.post(path, headers=start_headers, json={"reason":"verification"}).status_code == 409,
+                "Changed run replay")
+        progress = started.json()["status_url"]
+        report = "/v1/reports/" + started.json()["run_id"]
+        require(api.get(progress).json()["status"] == "queued", "Queue")
+        lease = runs.claim()
+        require(lease and runs.claim() is None, "Tenant concurrency")
+        runs.execute(lease)
+        require(api.get(progress).json()["status"] == "ready", "Publish")
+        draft = api.get(report)
+        require(draft.headers["etag"] == '"2"' and draft.json()["report"]["review_status"] == "escalate",
+                "Unverified evidence")
+        def decide(value, key):
+            return api.post(report + "/reviews", headers=headers | {"Idempotency-Key": str(key)},
+                            json={"decision": value})
+        require(decide("approve", uuid4()).status_code == 409, "Unsupported approval")
+        key = uuid4()
+        child = decide("request_investigation", key)
+        require(child.status_code == 201 and decide("request_investigation", key).json() == child.json(),
+                "Linked review replay")
+        child_url = "/v1/runs/" + child.json()["follow_up_id"]
+        lease = runs.claim()
+        cancel_headers = headers | {"Idempotency-Key": str(uuid4())}
+        require(api.post(child_url+"/cancel", headers=cancel_headers).status_code == 202, "Cancellation")
+        denied(Stale, runs.execute, lease)
+        require(api.get(child_url).json()["status"] == "cancelled", "Cancelled run published")
+        print("PASS HTTPS run, review, follow-up, idempotency, CSRF and cancellation", flush=True)
         require(api.patch(case+"/status", headers=headers,
                           json={"status": "investigating", "reason": "triage"}).status_code == 200,
                 "Disposition failed")
+        require(api.get(report).status_code == 404, "Stale revision exposed")
         print("PASS live TLS, AMSI synthetic CSV, Keycloak, CSRF, assignment, evidence and triage")
 
 
@@ -211,7 +270,7 @@ def main():
             grants[idx] = (user["id"], *grants[idx][1:])
         with database(root, image("postgres", "16-alpine")) as cid:
             port = seed(cid, root, grants)
-            for number in range(4, 9):
+            for number in range(4, 11):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             config = SimpleNamespace(db_host="127.0.0.1",
@@ -220,7 +279,7 @@ def main():
             check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
-    print("PASS migrations 001-008 and isolated PostgreSQL cleanup")
+    print("PASS migrations 001-010 and isolated PostgreSQL cleanup")
 
 
 if __name__ == "__main__":

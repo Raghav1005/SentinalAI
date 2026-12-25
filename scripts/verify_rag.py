@@ -142,6 +142,20 @@ def exercise(factory, actors, clients, root):
     from app.investigation import Reviews
     from app.events.service import Stale, Conflict
     reviews = Reviews(service, engine)
+    from app.runs import Runs
+    jobs = Runs(reviews)
+    job = UUID(jobs.start(analyst, incident, revision, uuid4(), "triage")["run_id"])
+    denied(LookupError, jobs.status, peer, job)
+    denied(PermissionError, jobs.status, foreign, job)
+    jobs.execute(jobs.claim())
+    report = Runs(reviews).report(analyst, job)
+    require(report["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id), "Draft integrity")
+    denied(LookupError, jobs.report, peer, job)
+    denied(Stale, jobs.report, analyst, job, revision+1, uuid4(), "approve")
+    approval = (analyst, job, revision, uuid4(), "approve")
+    require(jobs.report(*approval) == jobs.report(*approval), "Approval replay")
+    denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "reject")
+    print("PASS durable queued report, actor isolation, approval and replay", flush=True)
     run = reviews.start(analyst, incident, revision)["run_id"]
     denied(LookupError, reviews.resume, peer, run)
     resumed = Reviews(service, engine).resume(analyst, run, "approve")
@@ -174,6 +188,8 @@ def exercise(factory, actors, clients, root):
     require("monthly" in search(analyst, query).text, "New version missing")
     catalog.revoke(admin, citation.document_id)
     require(not search(analyst, query).evidence, "Revocation missed")
+    denied(Stale, jobs.report, analyst, job)
+    denied(Stale, jobs.report, *approval)
     denied(Stale, reviews.resume, analyst, run)
     revoked = investigate()
     require(revoked["review"] == "escalate" and not revoked["report"]["citations"],
@@ -224,7 +240,7 @@ def main():
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 10):
+            for number in range(4, 11):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "

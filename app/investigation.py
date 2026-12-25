@@ -45,7 +45,8 @@ class State(TypedDict, total=False):
     actions: tuple[dict, ...]
 
 
-def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None) -> State:
+def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None,
+            before_read=None) -> State:
     """Run against a server-resolved grant. Never accept client graph state."""
     if type(revision) is not int or revision < 1 or not isinstance(incident, UUID):
         raise ValueError("Invalid snapshot")
@@ -70,6 +71,8 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
     def reserve():
         nonlocal remaining
         check()
+        if before_read is not None:
+            before_read()
         with lock:
             if remaining <= 0:
                 raise TimeoutError("Read budget exhausted")
@@ -243,7 +246,7 @@ class Reviews:
             rows = conn.execute("""SELECT event_id,fingerprint FROM sentinel.observation
                 WHERE tenant_id=%s AND event_id=ANY(%s::uuid[])""",
                 (analyst.tenant, [UUID(i) for i, _ in refs])).fetchall()
-            if {(str(i), h) for i, h in rows} != set(refs):
+            if {(str(i), h) for i, h in rows} != {tuple(ref) for ref in refs}:
                 raise Stale()
 
     def start(self, analyst, incident, revision):
