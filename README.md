@@ -390,7 +390,9 @@ python -m scripts.verify_rag
 ~~~
 
 The event harness checks lease recovery and the protected HTTPS workflow
-with simulated empty guidance. The RAG harness loads migrations 001 through 010 and exercises the internal review service with
-synthetic incidents and policies, PostgreSQL, Qdrant and local CPU models.
+with simulated empty guidance. Both integration harnesses apply migrations
+001 through 011. The RAG harness tests interrupted work, citation checks,
+review and draft expiry with synthetic incidents and policies, PostgreSQL,
+Qdrant and local CPU models.
 It simulates scanners and guardrail models. See
 [the investigation design](docs/phase-4-investigations.md) for limits.

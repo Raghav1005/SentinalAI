@@ -54,7 +54,7 @@ milliseconds per node. No generative model is called.
 
 ## Queued investigations
 
-Apply migrations 001 through 010. Construct Runs(Reviews(events, engine))
+Apply migrations 001 through 011. Construct Runs(Reviews(events, engine))
 using the tenant's trusted Events and Retrieval services. Register it
 with EventEndpoints(events, sources, runs=runs). In a dedicated process
 with the same tenant configuration call runs.serve(stop) with a threading
@@ -82,21 +82,56 @@ A different decision under that key conflicts. Replay still checks
 authorization and evidence. An incident revision change hides the old
 run. Only the originating analyst can retrieve the report.
 
-The tenant queue allows 50 waiting jobs and one active lease. A worker
-can reclaim an expired 130-second lease. The attempt number prevents an
-old worker from publishing after reassignment. Cancellation is checked
-at logical evidence reads and commit. In-flight I/O can finish. Timeout
-and connection failures that escape the graph are retried with jitter.
-The third failed delivery ends the job. The graph restarts from its
-beginning on redelivery. Read and time budgets currently reset per attempt.
+## Recovery and limits
+
+Drain workers before upgrading. Migration 011 marks unfinished jobs that
+already had a delivery attempt as failed because their previous consumption
+is unknown. Submit those investigations again if they are still needed.
+
+The tenant queue allows 50 waiting jobs and one active lease. Claiming
+starts a 120-second wall clock deadline that includes retry delays. A
+45-second lease renews when a node starts, a read is reserved or an output
+is saved. An expired lease can be reclaimed within the original deadline.
+The third failed delivery ends the job. In-flight I/O can finish after a
+timeout or cancellation. The database checks the attempt, lease and
+deadline before accepting the report.
+
+Each queued run has 18 node entries, six logical evidence reads and two
+retrieval rounds across all deliveries. Reservations commit before the
+operation. Re-entering a completed node counts as a step but reusing its
+output costs no additional evidence read. Exhaustion stops the run.
+The worker only retries escaping timeout and connection failures, with
+jitter. A crash between a reservation and a checkpoint can consume budget
+without producing reusable output.
+
+The graph re-enters at the supervisor. It reuses completed supervisor,
+timeline and retrieval outputs independently. The checkpoint contains
+counts, rule and risk fields, gaps, event references and citation metadata.
+It excludes quotes, source URLs and raw log rows. Each output is signed
+with a tenant key and bound to the run, analyst, grant version, incident,
+revision, node and graph version. Key rotation invalidates old checkpoints.
+Current SQL membership and assignment gate each reservation. Recovery
+reloads referenced chunks under the current catalog policy and checks
+content, offsets and guardrails. Verification and report rendering repeat.
+Terminal state changes clear checkpoint data in the same transaction.
+
+## Report retention
 
 Migration 010 stores a reference-only report and timing metrics with
 the review digest. The API checks the digest, event fingerprints and
 current citation visibility before returning the draft or recording a
 decision. This path avoids regenerating a report during a browser request.
 
+For synthetic development, a draft becomes inaccessible to the analyst
+90 days after publication. Runs.serve checks for expiry on startup and
+hourly, deleting at most 100 drafts per batch. Full batches prompt another
+check after one second. A hold on any linked observation blocks deletion
+without extending analyst visibility. The next sweep after release can
+delete the draft. Worker downtime delays physical cleanup. Job counters,
+review digests, decisions, audit records and backups have separate lifetimes.
+
 ## Remaining work
 
-Add intermediate checkpoints, cumulative retry budgets, retention cleanup,
-redacted viewer reports, safe analyst notes, operational alerting and
-broader agent evaluation. Review relevance before enabling real data.
+Add redacted viewer reports, safe analyst notes, operational alerting and
+broader agent evaluation. Confirm retention with the data owner and
+review relevance before enabling real data.

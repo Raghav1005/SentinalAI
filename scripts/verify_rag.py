@@ -58,7 +58,7 @@ def evaluate(engine, analyst):
             dict(metrics=[measure(rows, k) for k in (1, 3, 5)], median_ms=sorted(times)[3])), flush=True)
 
 
-def exercise(factory, actors, clients, root):
+def exercise(factory, actors, clients, root, cid):
     importer, admin, outsider, analyst, peer, foreign, worker = actors
     check(factory, importer, admin, outsider)
     check_advisories(factory, importer, admin, outsider)
@@ -147,7 +147,34 @@ def exercise(factory, actors, clients, root):
     job = UUID(jobs.start(analyst, incident, revision, uuid4(), "triage")["run_id"])
     denied(LookupError, jobs.status, peer, job)
     denied(PermissionError, jobs.status, foreign, job)
-    jobs.execute(jobs.claim())
+    from unittest.mock import patch
+    from time import sleep
+    from app.progress import Progress
+    enter = Progress.enter
+
+    def interrupt(progress, node):
+        if node == "correlate":
+            raise ConnectionError("Synthetic interruption after retrieval")
+        return enter(progress, node)
+
+    with patch.object(Progress, "enter", interrupt):
+        denied(ConnectionError, jobs.execute, jobs.claim())
+    require(jobs.status(analyst, job)["status"] == "queued", "Retry missing")
+    with service.transaction(analyst, {"S"}) as conn:
+        saved, reads, rounds, deadline = conn.execute("""SELECT progress,reads_used,searches_used,expires_at
+            FROM sentinel.investigation_job WHERE run_id=%s""", (job,)).fetchone()
+        require(set(saved) == {"supervisor", "logs", "intelligence"} and citation.quote not in str(saved)
+                and "synthetic" not in str(saved) and reads == 3 and rounds == 1, "Unexpected checkpoint")
+    sleep(2.1)
+    with patch.object(service, "timeline", side_effect=AssertionError("Timeline repeated")), \
+         patch.object(engine, "search", side_effect=AssertionError("Search repeated")):
+        recovered = Runs(Reviews(service, engine))
+        recovered.execute(recovered.claim())
+    with service.transaction(analyst, {"S"}) as conn:
+        totals = conn.execute("""SELECT progress,reads_used,searches_used,expires_at,attempt
+            FROM sentinel.investigation_job WHERE run_id=%s""", (job,)).fetchone()
+        require(totals == ({}, 5, 1, deadline, 2), "Recovery reset budgets or retained checkpoint")
+    print("PASS interrupted graph recovery, citation reauthorization, cumulative counters and cleanup", flush=True)
     report = Runs(reviews).report(analyst, job)
     require(report["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id), "Draft integrity")
     denied(LookupError, jobs.report, peer, job)
@@ -195,6 +222,18 @@ def exercise(factory, actors, clients, root):
     require(revoked["review"] == "escalate" and not revoked["report"]["citations"],
             "Withdrawn intelligence visible")
     print("PASS revoked guidance escalated without citations", flush=True)
+    require(jobs.expire() == 0, "Premature draft expiry")
+    held = UUID(report["report"]["supporting_evidence"][0][0])
+    execute(cid, f"""INSERT INTO sentinel.event_hold VALUES ('{worker.tenant}','{held}');
+        UPDATE sentinel.investigation_draft SET published_at=clock_timestamp()-interval '91 days'
+        WHERE run_id='{job}'""")
+    require(jobs.expire() == 0, "Held draft expired")
+    with service.transaction(analyst, {"S"}) as conn:
+        require(not conn.execute("SELECT 1 FROM sentinel.investigation_draft WHERE run_id=%s",
+                                 (job,)).fetchone(), "Expired draft still visible")
+    execute(cid, f"DELETE FROM sentinel.event_hold WHERE event_id='{held}'")
+    require(jobs.expire() == 1 and jobs.expire() == 0, "Draft cleanup replay")
+    print("PASS expired draft hidden, held, released and purged once", flush=True)
     require(not catalog.publish(admin, "policy", writer, encoder, pipeline), "Revoked version returned")
     require(clients[1].count("knowledge_private_v1", exact=True).count == 1,
             "Superseded private points remain")
@@ -240,7 +279,7 @@ def main():
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 11):
+            for number in range(4, 12):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "
@@ -248,7 +287,7 @@ def main():
                     "SELECT DISTINCT tenant_id,4096,100,1000,1000,20000,10 FROM sentinel.memberships;")
             config = SimpleNamespace(db_host="127.0.0.1",
                                      db_password=(root/"db_password").read_text(encoding="ascii"))
-            exercise(partial(connect, config, root/"db"/"tls.crt", port), actors, clients, root)
+            exercise(partial(connect, config, root/"db"/"tls.crt", port), actors, clients, root, cid)
     print("PASS isolated RAG cleanup. Scanner and guardrail models simulated.")
 
 

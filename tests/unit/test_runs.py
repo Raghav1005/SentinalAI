@@ -44,18 +44,21 @@ def test_review_does_not_accept_actions_or_client_reports(body):
 def test_worker_drains_and_stops():
     stop = Event()
     jobs = Runs(Mock())
+    jobs.expire = Mock(return_value=0)
     lease = object()
     jobs.claim = Mock(return_value=lease)
     jobs.execute = Mock(side_effect=lambda item: stop.set())
     jobs.serve(stop)
     jobs.execute.assert_called_once_with(lease)
     jobs.claim.assert_called_once()
+    jobs.expire.assert_called_once()
 
 
 def test_worker_sanitizes_failure_and_backs_off(caplog):
     stop = Mock()
     stop.is_set.side_effect = [False, True]
     jobs = Runs(Mock())
+    jobs.expire = Mock(return_value=0)
     jobs.claim = Mock(side_effect=RuntimeError("sensitive database detail"))
     jobs.serve(stop)
     assert "sensitive" not in caplog.text

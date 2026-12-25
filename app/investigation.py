@@ -36,6 +36,7 @@ class State(TypedDict, total=False):
     gaps: tuple[str, ...]
     review: str
     context: tuple[Citation, ...]
+    saved_citations: tuple[dict, ...]
     limitation: str
     contradictions: tuple[str, ...]
     confidence: str
@@ -46,7 +47,7 @@ class State(TypedDict, total=False):
 
 
 def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None,
-            before_read=None) -> State:
+            progress=None) -> State:
     """Run against a server-resolved grant. Never accept client graph state."""
     if type(revision) is not int or revision < 1 or not isinstance(incident, UUID):
         raise ValueError("Invalid snapshot")
@@ -62,17 +63,24 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
             check()
             start = monotonic()
             try:
-                return fn(state)
+                if progress is not None:
+                    saved = progress.enter(fn.__name__)
+                    if saved is not None:
+                        return saved
+                output = fn(state)
+                if progress is not None:
+                    progress.save(fn.__name__, output)
+                return output
             finally:
                 with lock:
                     elapsed[fn.__name__] = round((monotonic() - start)*1000, 3)
         return run
 
-    def reserve():
+    def reserve(search=False):
         nonlocal remaining
         check()
-        if before_read is not None:
-            before_read()
+        if progress is not None:
+            progress.read(search)
         with lock:
             if remaining <= 0:
                 raise TimeoutError("Read budget exhausted")
@@ -132,7 +140,7 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
         for attempt, query in enumerate((primary, refinement), 1):
             if not events.assigned(analyst, incident):
                 raise PermissionError("Assignment revoked")
-            reserve()
+            reserve(search=True)
             try:
                 result = engine.search(analyst, query, source=source,
                                        options=Options(top_k=3))
@@ -160,7 +168,10 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
 
     def verify(state: State):
         context = state.get("context", ())
-        if context and not state["gaps"]:
+        if state.get("saved_citations") and not state["gaps"]:
+            reserve()
+            context = engine.restore(analyst, state["saved_citations"])
+        elif context and not state["gaps"]:
             reserve()
             engine.validate(analyst, context)
         detail = snapshot()

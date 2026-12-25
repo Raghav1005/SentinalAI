@@ -111,6 +111,24 @@ class Retrieval:
     def __init__(self, catalog, reader, encoder, pipeline):
         self.catalog, self.reader, self.encoder, self.pipeline = catalog, reader, encoder, pipeline
 
+    def restore(self, session: Grant, refs: tuple[dict, ...]) -> tuple[Citation, ...]:
+        """Rehydrate signed references only from currently authorized catalog rows."""
+        ids = [r["chunk_id"] for r in refs]
+        if not 1 <= len(ids) <= 3 or len(set(ids)) != len(ids):
+            raise PermissionError("Invalid references")
+        fresh = self.catalog.read(session, ids)
+        result = []
+        for ref in refs:
+            doc = fresh.get(ref["chunk_id"])
+            if doc is None or not matches(doc, session, {}, self.encoder.revision):
+                raise PermissionError("Evidence unavailable")
+            item = cite(doc)
+            if (item.model_dump(mode="json", exclude={"quote", "source_url"}) != ref
+                    or self.pipeline.inspect(item.quote) != item.quote):
+                raise PermissionError("Invalid citation")
+            result.append(item)
+        return tuple(result)
+
     def validate(self, session: Grant, evidence: tuple[Citation, ...]) -> None:
         ids = [str(c.chunk_id) for c in evidence]
         fresh = self.catalog.read(session, ids)

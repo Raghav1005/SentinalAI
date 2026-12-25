@@ -101,11 +101,28 @@ def check(factory, cid, actors, investigate=False):
         def expire_lease():
             execute(cid, f"""UPDATE sentinel.investigation_job
                 SET lease_until=clock_timestamp()-interval '1 second' WHERE run_id='{job}'""")
+        from app.progress import Progress, Exhausted
         first = jobs.claim()
+        tracker = Progress(service, first)
+        tracker.read(search=True)
+        tracker.read(search=True)
+        tracker.enter("supervisor")
+        tracker.save("logs", {"counts": {"failure": 5}})
+        denied(Exhausted, tracker.read, True)
         require(first.attempt == 1 and jobs.claim() is None, "Concurrent claim")
         expire_lease()
         second = Runs(Reviews(service, engine)).claim()
         require(second.run == job and second.attempt == 2, "Lease recovery")
+        resumed = Progress(service, second)
+        require(resumed.enter("logs") == {"counts": {"failure": 5}}, "Saved log counts lost")
+        denied(Exhausted, resumed.read, True)
+        for _ in range(4):
+            resumed.read()
+        denied(Exhausted, resumed.read)
+        for _ in range(16):
+            resumed.enter("risk")
+        denied(Exhausted, resumed.enter, "verify")
+        denied(Stale, tracker.save, "logs", {"counts": {}})
         denied(Stale, jobs.execute, first)
         require(jobs.status(analyst, job)["status"] == "running", "Old worker overwrote lease")
         expire_lease()
@@ -113,6 +130,9 @@ def check(factory, cid, actors, investigate=False):
         expire_lease()
         require(jobs.claim() is None and jobs.status(analyst, job)["status"] == "failed",
                 "Retry limit exceeded")
+        require(execute(cid, f"SELECT progress::text FROM sentinel.investigation_job WHERE run_id='{job}'")
+                == "{}", "Failed run retained checkpoint")
+        print("PASS persistent step, read and retrieval limits across attempts", flush=True)
         print("PASS lease recovery, stale worker rejection and three-attempt limit", flush=True)
 
     def transition(revision, state):
@@ -270,7 +290,7 @@ def main():
             grants[idx] = (user["id"], *grants[idx][1:])
         with database(root, image("postgres", "16-alpine")) as cid:
             port = seed(cid, root, grants)
-            for number in range(4, 11):
+            for number in range(4, 12):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             config = SimpleNamespace(db_host="127.0.0.1",
@@ -279,7 +299,7 @@ def main():
             check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
-    print("PASS migrations 001-010 and isolated PostgreSQL cleanup")
+    print("PASS migrations 001-011 and isolated PostgreSQL cleanup")
 
 
 if __name__ == "__main__":

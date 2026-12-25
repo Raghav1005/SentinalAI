@@ -1,5 +1,24 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Evidence recovery and cumulative limits in progress
+
+Verified origin/develop at 727e60b63a509feab287665e9588718e5f2903fe.
+Migration 011 stores bounded run progress and counters. app/progress.py
+authenticates completed evidence steps. The investigation graph and
+retrieval service reuse references under current permissions. The worker
+enforces a shared deadline and sweeps expired drafts with hold protection.
+See docs/phase-4-investigations.md for upgrade and recovery limits.
+
+326 tests and 13 subtests passed in 14.58 seconds with no failures or skips.
+scripts.verify_events --investigate --https passed with migrations 001-011,
+cumulative limits, stale worker rejection, Keycloak, TLS, AMSI and review.
+scripts.verify_rag interrupted a synthetic investigation after retrieval,
+then recovered without a second search or timeline read. Five logical reads
+and one retrieval were charged across two attempts. Expiry, hold, release,
+cleanup replay and revoked evidence checks passed on disposable services.
+Scanner and guardrail models were simulated in the RAG harness. No deployment.
+Next address analyst notes, redacted viewer access and agent evaluation.
+
 ## Phase 4 - Queued investigation and review API in progress
 
 Verified origin/develop at 0ffc5f84cece8d460014cf22ea256ef71eff1643.

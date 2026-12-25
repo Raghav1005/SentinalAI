@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import logging
 from threading import Event
+from time import monotonic
 from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
@@ -12,6 +13,7 @@ from app.events.normalize import keyed
 from app.events.service import Conflict, Limited, Stale, bind, history
 from app.investigation import Reviews, preview
 from app.policy import Grant
+from app.progress import Progress
 
 
 def fingerprint(report):
@@ -64,9 +66,29 @@ class Runs:
             return self.events._command(conn, actor, command, digest,
                 lambda: self._enqueue(conn, actor, incident, revision, reason))
 
+    def expire(self):
+        """Remove one bounded batch. RLS also enforces age, tenant and evidence holds."""
+        worker = self.events.worker
+        with self.events.transaction(worker, {"W"}) as conn:
+            count = conn.execute("""DELETE FROM sentinel.investigation_draft WHERE tenant_id=%s
+                AND run_id IN (SELECT run_id FROM sentinel.investigation_draft
+                    WHERE tenant_id=%s AND published_at<=statement_timestamp()-interval '90 days'
+                    ORDER BY published_at,run_id LIMIT 100)""", (worker.tenant, worker.tenant)).rowcount
+            if count:
+                history(conn, worker, "draft_expired", {"count": count})
+            return count
+
     def serve(self, stop: Event):
         """Run in a dedicated worker. Finish any current delivery on shutdown."""
+        cleanup_at = 0
         while not stop.is_set():
+            if monotonic() >= cleanup_at:
+                try:
+                    deleted = self.expire()
+                    cleanup_at = monotonic() + (1 if deleted == 100 else 3600)
+                except Exception:
+                    logging.getLogger(__name__).warning("Draft maintenance unavailable")
+                    cleanup_at = monotonic() + 60
             try:
                 lease = self.claim()
                 if lease is None:
@@ -82,8 +104,9 @@ class Runs:
         worker = self.events.worker
         with self.events.transaction(worker, {"W"}) as conn:
             conn.execute("""UPDATE sentinel.investigation_job SET lease_until=NULL,
-                status=CASE WHEN attempt>=3 THEN 'failed' ELSE 'queued' END
-                WHERE tenant_id=%s AND status='running' AND lease_until<=clock_timestamp()""",
+                status=CASE WHEN attempt>=3 OR expires_at<=clock_timestamp() THEN 'failed' ELSE 'queued' END
+                WHERE tenant_id=%s AND ((status='running' AND lease_until<=clock_timestamp())
+                  OR (status IN ('queued','running') AND expires_at<=clock_timestamp()))""",
                 (worker.tenant,))
             row = conn.execute("""SELECT run_id,actor_id,grant_version,incident_id,revision,attempt
                 FROM sentinel.investigation_job WHERE tenant_id=%s AND status='queued'
@@ -94,7 +117,8 @@ class Runs:
                 return None
             run, actor, version, incident, revision, attempt = row
             conn.execute("""UPDATE sentinel.investigation_job SET status='running',attempt=attempt+1,
-                lease_until=clock_timestamp()+interval '130 seconds' WHERE tenant_id=%s AND run_id=%s""",
+                expires_at=coalesce(expires_at,clock_timestamp()+interval '120 seconds'),
+                lease_until=clock_timestamp()+interval '45 seconds' WHERE tenant_id=%s AND run_id=%s""",
                 (worker.tenant, run))
             return Lease(run, Grant(worker.tenant, actor, "S", version, True), incident, revision, attempt+1)
 
@@ -109,13 +133,9 @@ class Runs:
     def execute(self, lease):
         actor = lease.analyst
 
-        def active():
-            with self.events.transaction(actor, {"S"}) as conn:
-                self._fence(conn, lease)
-
         try:
             result = preview(self.events, actor, lease.incident, lease.revision,
-                             engine=self.reviews.engine, before_read=active)
+                             engine=self.reviews.engine, progress=Progress(self.events, lease))
             report = result["report"]
             with self.events.transaction(actor, {"S"}) as conn:
                 self._fence(conn, lease)
@@ -130,7 +150,8 @@ class Runs:
                     (actor.tenant, lease.run, Jsonb(report), Jsonb(result["metrics"])))
                 changed = conn.execute("""UPDATE sentinel.investigation_job
                     SET status='ready',lease_until=NULL WHERE tenant_id=%s AND run_id=%s
-                    AND status='running' AND attempt=%s AND lease_until>clock_timestamp()""",
+                    AND status='running' AND attempt=%s AND lease_until>clock_timestamp()
+                    AND expires_at>clock_timestamp()""",
                     (actor.tenant, lease.run, lease.attempt))
                 if changed.rowcount != 1:
                     raise Stale()
