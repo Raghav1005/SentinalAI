@@ -126,3 +126,10 @@ direct-insult rule can still deny the text. Quotes do not establish trusted
 evidence provenance. Quoted abuse may therefore be blocked. The rule misses
 other languages and indirect abuse. Preserve original evidence outside the
 generation path pending a trusted evidence review workflow.
+
+## Event data
+
+Keep event routes disabled outside the synthetic harness. Normalized IP
+addresses and timestamps remain sensitive. Never commit source tokens,
+pseudonym keys, raw exports or evidence. Review retention, legal holds,
+source trust and assignment access before onboarding any real tenant.

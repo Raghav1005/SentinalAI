@@ -1,0 +1,217 @@
+"""Isolated Phase 3 checks. No existing database or real security logs."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import os
+import ssl
+import subprocess
+from datetime import UTC, datetime, timedelta
+from functools import partial
+import json
+from pathlib import Path
+from secrets import token_bytes, token_urlsafe
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+from app.api import create_app
+from app.database import connect, scoped
+from app.events.api import EventEndpoints
+from app.events.detect import Context
+from app.events.normalize import Source, keyed
+from app.events.service import Events, Conflict, Stale
+from app.policy import Grant
+from scripts.identity_fixture import provision, CLIENT, ISSUER, ORIGIN
+from scripts.verify_identity import keycloak, live_api, sign_in, verify_libraries, wait_for_realm
+from scripts.verify_identity import database, seed, execute, image, require, ROOT
+from scripts.verify_ingestion import denied
+
+
+def check(factory, cid, actors):
+    admin, analyst, viewer, peer, importer, worker, foreign, other, other_worker = actors
+    tenant = admin.tenant
+    secret = token_bytes(32)
+    host = keyed(secret, str(tenant), "host", "workstation")
+    service = Events(factory, worker, Context(tenant, tiers={host: "important"}, changes={}),
+                     secret, lambda _: True)
+    source = Source(importer, uuid4(), "linux", uuid4())
+    start = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+
+    def row(n, minute, kind="failed_password"):
+        return dict(event_id=f"E{n}", timestamp=(start+timedelta(minutes=minute)).isoformat(),
+                    hostname="Workstation", source_ip="192.0.2.1", username="SyntheticUser",
+                    event_type=kind, message="password=synthetic-only")
+
+    def send(rows):
+        return service.ingest(source, uuid4(), json.dumps(rows).encode())
+
+    failures = [row(i, i) for i in range(5)]
+    send(failures[:4])
+    second = Events(factory, other_worker, Context(other.tenant), token_bytes(32), lambda _: True)
+    second.ingest(Source(other, uuid4(), "linux", uuid4()), uuid4(), json.dumps(failures[4:]).encode())
+    require(not service.incidents(admin) and not second.incidents(foreign), "AUTH-B leakage")
+    print("PASS AUTH-B tenant partition", flush=True)
+    raw = json.dumps([failures[4], row(5, 6, "accepted_password")]).encode()
+    command = uuid4()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(lambda _: service.ingest(source, command, raw), range(3)))
+    require(results[0]["accepted"] == 2 and len({r["batch_id"] for r in results}) == 1, "Replay")
+    denied(Conflict, service.ingest, source, command, b"[]")
+    require(send(failures)["duplicates"] == 5, "Duplicate normalization")
+    require(send([row(0, 2)])["collisions"] == 1, "Changed upstream ID")
+    require(send([row(9, 3)])["backfill"] == 1, "Late review")
+    case, = service.incidents(admin, level="high", query="AUTH")
+    require(case["risk"] == 70 and case["severity"] == "high", "AUTH-A score")
+    incident = UUID(case["incident_id"])
+    require(not service.incidents(analyst), "Unassigned leak")
+    denied(PermissionError, service.timeline, admin, incident)
+    denied(PermissionError, service.incidents, foreign)
+    denied(LookupError, second.detail, foreign, incident)
+    change = partial(service.update, admin, incident, case["revision"], analyst=analyst.actor,
+                     viewer=viewer.actor)
+    action = uuid4()
+    result = change(command=action)
+    require(change(command=action) == result, "Assignment replay")
+    denied(Stale, partial(change, command=uuid4()))
+    require(service.assigned(analyst, incident) and not service.assigned(peer, incident), "Assignments")
+    denied(LookupError, service.timeline, peer, incident)
+    denied(PermissionError, service.timeline, viewer, incident)
+    require("alerts" not in service.detail(viewer, incident), "Viewer saw evidence")
+    detail = service.detail(analyst, incident)
+    require([a["rule"] for a in detail["alerts"]] == ["AUTH-1", "AUTH-2"], "Escalation")
+    events = service.timeline(analyst, incident)
+    require(len(events) == 6 and "SyntheticUser" not in str(events) and "synthetic-only" not in str(events),
+            "Evidence count or redaction")
+    require(len(service.timeline(analyst, incident, after=datetime.fromisoformat(events[2]["timestamp"]),
+                                 cursor=UUID(events[2]["event_id"]))) == 3, "Cursor")
+    print("PASS AUTH-A six events, risk 70, replay, collisions, role and assignment checks", flush=True)
+
+    def transition(revision, state):
+        return service.update(analyst, incident, revision, uuid4(), status=state, reason="test")["revision"]
+
+    rev = transition(detail["revision"], "false_positive")
+    rev = transition(rev, "investigating")
+    transition(rev, "closed")
+    denied(Conflict, transition, rev+1, "closed")
+    for user in (admin, viewer, peer, foreign):
+        with factory() as conn, scoped(conn, user.tenant, user.actor):
+            require(conn.execute("SELECT count(*) FROM sentinel.observation").fetchone() == (0,),
+                    "Direct evidence leak")
+    # Exercise a success received before the fifth failure, exactly two minutes late.
+    send([row(i+20, 30+i) for i in range(4)] + [row(25, 36, "accepted_password")])
+    send([row(24, 34)])
+    require(len(service.incidents(admin, status="open", level="high")) == 1, "Late escalation")
+    require(execute(cid, "SELECT count(*) FROM sentinel.event_history WHERE action='false_positive'") == "1",
+            "Missing disposition")
+    # Age only this disposable fixture as migration owner. Preserve a held item.
+    execute(cid, f"""INSERT INTO sentinel.event_hold VALUES ('{tenant}','{events[0]["event_id"]}');
+        UPDATE sentinel.observation SET received_at=clock_timestamp()-interval '31 days'
+        WHERE tenant_id='{tenant}';""")
+    require(service.expire() == 12, "Retention or hold")
+    require(len(service.timeline(analyst, incident)) == 1, "Held evidence missing")
+    require(service.detail(analyst, incident)["alerts"][-1]["unavailable"] == 5, "Missing expiry gap")
+    print("PASS disposition, stale revision, delayed success correlation, expiry and hold", flush=True)
+
+    # Two open change episodes are bridged by an allowed late arrival.
+    second = Events(factory, other_worker, Context(other.tenant, changes={}), token_bytes(32), lambda _: True)
+    control = Source(other, uuid4(), "windows", uuid4(), True)
+
+    def changes(*times):
+        raw = json.dumps([row(100+i, i, "4719") for i in times]).encode()
+        return second.ingest(control, uuid4(), raw)
+
+    changes(10, 26)
+    require(len(second.incidents(foreign)) == 2, "Episode gap ignored")
+    require(changes(24)["backfill"] == 0, "Inclusive disorder limit")
+    merged, = second.incidents(foreign)
+    require(merged["family"] == "CHANGE", "Bridge failed")
+    require(execute(cid, "SELECT count(*) FROM sentinel.episode WHERE status='merged' "
+                    "AND merged_into IS NOT NULL") == "1", "Missing alias")
+    require(execute(cid, "SELECT count(DISTINCT incident_id) FROM sentinel.detection "
+                    "WHERE rule_id='CHANGE-1'") == "1", "Evidence split")
+    print("PASS late bridge merged two open episodes, retaining alias and evidence")
+
+
+def browser_check(root, users, port, factory, actors):
+    from app.ingestion.windows_scan import scan_public_json
+
+    admin, analyst, _, _, importer, worker = actors[:6]
+    secret = token_urlsafe(32)
+    source = Source(importer, uuid4(), "windows", uuid4(), True)
+    service = Events(factory, worker, Context(admin.tenant, changes={}), token_bytes(32), scan_public_json)
+    endpoints = EventEndpoints(service, {sha256(secret.encode()).hexdigest(): source})
+    iid = root/"event-keycloak.id"
+    subprocess.run(["docker", "build", "--network", "none", "--iidfile", str(iid),
+                    str(ROOT/"infrastructure/keycloak")], timeout=300, check=True)
+    os.environ.update(SENTINEL_ENV="development", SENTINEL_ORIGIN=ORIGIN, SENTINEL_ISSUER=ISSUER,
+                      SENTINEL_AUDIENCE=CLIENT, SENTINEL_DB_HOST="127.0.0.1", SENTINEL_SECRET_DIR=str(root))
+    tls = ssl.create_default_context(cafile=root/"idp"/"tls.crt")
+    app = create_app(database_ca=root/"db"/"tls.crt", issuer_ca=root/"idp"/"tls.crt",
+                     database_port=port, events=endpoints)
+    with keycloak(root, iid.read_text().strip()) as kc, live_api(app, root) as api:
+        verify_libraries(kc)
+        wait_for_realm(tls)
+        headers = {"Authorization": "Bearer " + secret, "Idempotency-Key": str(uuid4()),
+                   "Content-Type": "text/csv"}
+        stamp = datetime.now(UTC).isoformat()
+        data = f"event_id,timestamp,event_type,hostname\nwin1,{stamp},4719,synthetic-host\n"
+        url = "/v1/events"
+        require(api.post(url, json=[]).status_code == 401, "Missing source authentication")
+        response = api.post(url, content=data, headers=headers)
+        require(response.status_code == 202 and response.json()["accepted"] == 1, "CSV intake failed")
+        require(api.post(url, content=data, headers=headers).json() == response.json(), "CSV replay")
+        require(api.post(url, content=data+" ", headers=headers).status_code == 409, "Conflict")
+        require(api.post(url, content=b"x"*1048577, headers=headers).status_code == 413, "Size limit")
+        sign_in(api, tls, users[1])
+        admin_headers = {"Origin": ORIGIN, "X-CSRF-Token": api.get("/v1/me").json()["csrf"]}
+        entry, = api.get("/v1/incidents?query=CHANGE").json()
+        case = "/v1/incidents/" + entry["incident_id"]
+        patch = {"analyst": str(analyst.actor)}
+        version = {"If-Match": '"1"', "Idempotency-Key": str(uuid4())}
+        require(api.patch(case+"/assignment", headers=version, json=patch).status_code == 403, "CSRF")
+        require(api.patch(case+"/assignment", headers=admin_headers | version, json=patch).status_code == 200,
+                "Assignment failed")
+        require(api.get(case+"/events").status_code == 403, "Administrator evidence access")
+        require(api.post("/v1/auth/logout", headers=admin_headers).status_code == 204, "Logout")
+        sign_in(api, tls, users[0])
+        result = api.get(case)
+        require(result.headers["etag"] == '"2"' and result.json()["alerts"][0]["rule"] == "CHANGE-1",
+                "Missing change alert")
+        require(len(api.get(case+"/events").json()) == 1, "Timeline failed")
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": api.get("/v1/me").json()["csrf"],
+                   "If-Match": '"2"', "Idempotency-Key": str(uuid4())}
+        require(api.patch(case+"/status", headers=headers,
+                          json={"status": "investigating", "reason": "triage"}).status_code == 200,
+                "Disposition failed")
+        print("PASS live TLS, AMSI synthetic CSV, Keycloak, CSRF, assignment, evidence and triage")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--https", action="store_true")
+    args = parser.parse_args()
+    tenant, other = uuid4(), uuid4()
+    actors = [Grant(tenant, uuid4(), role, 1, True) for role in "ASVSIW"]
+    actors += [Grant(other, uuid4(), role, 1, True) for role in "AIW"]
+    grants = [(str(uuid4()), str(g.tenant), str(g.actor), g.role) for g in actors]
+    with TemporaryDirectory(prefix="sentinel-events-") as folder:
+        root = Path(folder)
+        users, _ = provision(root)
+        for idx, user in zip((1, 0), users, strict=True):
+            grants[idx] = (user["id"], *grants[idx][1:])
+        with database(root, image("postgres", "16-alpine")) as cid:
+            port = seed(cid, root, grants)
+            for number in range(4, 9):
+                path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
+                execute(cid, path.read_text(encoding="utf8"))
+            config = SimpleNamespace(db_host="127.0.0.1",
+                                     db_password=(root/"db_password").read_text(encoding="ascii"))
+            factory = partial(connect, config, root/"db"/"tls.crt", port)
+            check(factory, cid, actors)
+            if args.https:
+                browser_check(root, users, port, factory, actors)
+    print("PASS migrations 001-008 and isolated PostgreSQL cleanup")
+
+
+if __name__ == "__main__":
+    main()

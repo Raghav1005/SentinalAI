@@ -32,7 +32,8 @@ HEADERS = {
 
 
 class Boundary:
-    def __init__(self, app, origin, record_event=None):
+    def __init__(self, app, origin, record_event=None, events_enabled=False):
+        self.events_enabled = events_enabled
         self.app = app
         self.origin = origin
         self.record_event = record_event
@@ -78,13 +79,17 @@ class Boundary:
                 if (scope.get("client") or (None,))[0] not in ("127.0.0.1", "::1"):
                     return await reject(404)
                 action = AUTH_ACTIONS.get(scope["path"])
+                intake = self.events_enabled and scope["path"] == "/v1/events" and scope["method"] == "POST"
+                if self.events_enabled and (intake or scope["path"].startswith("/v1/incidents")):
+                    action = "session"
+                limit = 1024 * 1024 if intake else LIMIT
                 lengths = h.getlist("content-length")
                 if lengths:
                     size = lengths[0]
                     if (len(lengths) != 1 or "transfer-encoding" in h or not size.isascii()
                             or not size.isdigit() or len(size) > 12):
                         return await reject(400)
-                    if int(size) > LIMIT:
+                    if int(size) > limit:
                         return await reject(413)
                 body = bytearray()
                 while True:
@@ -93,7 +98,7 @@ class Boundary:
                         status = 499
                         return
                     chunk = msg.get("body", b"")
-                    if len(body) + len(chunk) > LIMIT:
+                    if len(body) + len(chunk) > limit:
                         return await reject(413)
                     body.extend(chunk)
                     if not msg.get("more_body"):
@@ -102,7 +107,8 @@ class Boundary:
                     return await reject(400)
                 if body and scope["method"] in ("GET", "HEAD"):
                     return await reject(400)
-                if body and h.get("content-type", "").split(";")[0].lower() != "application/json":
+                media = h.get("content-type", "").split(";")[0].strip().lower()
+                if body and media != "application/json" and not (intake and media == "text/csv"):
                     return await reject(415)
                 consumed = False
 
@@ -132,7 +138,8 @@ async def lifespan(app):
         app.state.started = False
 
 
-def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port=5432, knowledge=None):
+def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port=5432,
+               knowledge=None, events=None):
     settings = load_settings()
     record_event = None
     resolver = None
@@ -150,9 +157,10 @@ def create_app(*, identity=None, database_ca=None, issuer_ca=None, database_port
         record_event = resolver.record_event
     api = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None, redoc_url=None,
                   redirect_slashes=False)
-    api.add_middleware(Boundary, origin=settings.origin, record_event=record_event)
+    api.add_middleware(Boundary, origin=settings.origin, record_event=record_event,
+                       events_enabled=events is not None)
     from app.browser import install
-    install(api, settings, identity, knowledge=knowledge)
+    install(api, settings, identity, knowledge=knowledge, events=events)
 
     @api.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):

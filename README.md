@@ -362,3 +362,18 @@ python scripts/check_dev.py runs the preflight in a child process with disposabl
 For provisioned development, export the variables in .env.example and run python -m app.main. No .env file is loaded automatically. Supply an absolute local SENTINEL_SECRET_DIR outside the checkout with access restricted to the application account. Provide separate files named db_password and oidc_client_secret with independently generated URL-safe values (32 to 256 characters, optional final newline). Never serialize settings into logs.
 
 Exit code 0 means configuration passed. Exit code 2 indicates a configuration error. Neither result tests service connectivity. See [the decision record](docs/architecture-decisions/001-local-startup.md).
+
+## Phase 3 event processing
+
+Run these checks sequentially from the configured Windows environment.
+The HTTPS runner and the identity unit test both bind loopback port 9443.
+
+```powershell
+.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m app.evaluation.events
+.venv/Scripts/python -m scripts.verify_events --https
+```
+
+The last command requires Docker Desktop, the identity fixture prerequisites
+and AMSI. It provisions disposable services and uses synthetic inputs.
+See [event processing](docs/phase-3-verification.md) for the API and limits.

@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 3 - Local synthetic acceptance, 25 December 2026
+
+Resumed on develop at 61ef729. Added app/events, opt-in API and browser
+routes, migration 008, app/evaluation/events.py, scripts/verify_events.py,
+tests/unit/test_events.py and docs/phase-3-verification.md. Updated README
+and SECURITY. No real logs or deployment.
+
+Sequential pytest passed 293 tests and 13 subtests in 23.55 seconds
+with no failures or skips. Concurrent runs previously collided on port
+9443. The isolated Docker HTTPS runner passed PostgreSQL migrations
+001-008, AUTH-A (six observations, risk 70), AUTH-B isolation, replay,
+merge, retention and hold, Keycloak, AMSI, CSRF, assignment and triage.
+Synthetic-events-v1 recorded 10 TP, 70 TN, zero FP and FN. Precision,
+recall and F1 were 1.0 on this small fixture. Shadow rules excluded.
+
+Local synthetic scope only. See the verification document for operational
+limits. Next phase is agentic investigation.
+
 ## Phase 2 — Local synthetic retrieval acceptance, 25 December 2026
 
 Phase 2 is complete for the requested local synthetic scope. Both e980de6

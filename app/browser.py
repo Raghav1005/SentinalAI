@@ -36,7 +36,7 @@ class Session:
         return now - self.created >= 28800 or now - self.seen >= 900
 
 
-def install(api, settings, identity: Identity | None, *, knowledge=None):
+def install(api, settings, identity: Identity | None, *, knowledge=None, events=None):
     pending: dict[str, Login] = {}
     sessions: dict[str, Session] = {}
     quota = BrowserQuota()
@@ -138,6 +138,9 @@ def install(api, settings, identity: Identity | None, *, knowledge=None):
         if (request.headers.getlist("origin") != [settings.origin] or len(csrf) != 1
                 or not csrf[0].isascii() or not compare_digest(csrf[0], record.csrf)):
             raise HTTPException(403)
+
+    if events is not None:
+        events.install(api, current, me, require_csrf)
 
     if knowledge is not None:
         from app.rag.api import install_search
