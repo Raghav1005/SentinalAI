@@ -1,4 +1,4 @@
-"""Synthetic end-to-end acceptance. Real TLS SQL, Qdrant and CPU models. No generation."""
+"""Synthetic end-to-end acceptance. Real TLS SQL, Qdrant and CPU models. Simulated generation."""
 import argparse
 import asyncio
 from dataclasses import replace
@@ -353,6 +353,10 @@ def exercise(factory, actors, clients, root, cid):
                           options=Options(rerank=0, dense_min=-1)).evidence, "Missing rule")
     baseline = evaluate(engine, analyst, "original")
     verify_rebuild(root, cid, engine, actors, citation, baseline)
+    verify_trials(engine, service, analyst, peer, incident, revision, citation)
+    ledger = overview(service, admin, 60)["gateway"]
+    require(ledger["charged_tokens"] == 8 * 132 and ledger["unknown"] == 0,
+            "Trial usage not settled")
     for identifier, sources in (("T9999", {"attack"}), ("CVE-2020-0001", {"kev", "nvd"}),
                                 ("CVE-2020-0000", set()), (RULE, {"sigma"})):
         result = engine.search(analyst, identifier)
@@ -460,6 +464,43 @@ def check_rotation(factory, root, cid, jobs, analyst, job, revision, outsider):
             == "0", "Foreign tenant changed")
     print("PASS note rotation, rollback, key retirement, stale writer and restart recovery", flush=True)
     return current
+
+
+def verify_trials(engine, service, analyst, peer, incident, revision, citation):
+    from app.evaluation.comparison import ARMS
+    from app.evaluation.trials import run_trial
+
+    class FixtureProvider:
+        def __init__(self):
+            self.calls = []
+
+        def upper_bound(self, text):
+            return len(text.encode())
+
+        async def generate(self, text, max_output):
+            payload = json.loads(text)
+            require(set(payload) == {"task", "question", "passages"}, "Unexpected trial fields")
+            passages = payload.pop("passages")
+            self.calls.append((payload, len(passages)))
+            result = (dict(summary=passages[0], uncertainty="extractive") if passages
+                      else dict(summary="No evidence", uncertainty="insufficient"))
+            return Response(json.dumps(result), 100, 32)
+
+    provider = FixtureProvider()
+    routes = {analyst.tenant: Route(provider, Pricing(100, 100))}
+    trial = partial(run_trial, engine=engine, events=service, incident=incident,
+                    revision=revision, routes=routes)
+    denied(PermissionError, partial(trial, analyst=peer), "model")
+    require(not provider.calls, "Unassigned trial reached provider")
+    results = [trial(arm, analyst=analyst) for arm in ARMS]
+    require(len(provider.calls) == 6 and all(p == provider.calls[0][0] for p, _ in provider.calls),
+            "Trial prompt drift")
+    require(provider.calls[0][1] == 0 and results[0].outcome == "abstained",
+            "Evidence leaked into baseline")
+    require(all(r.selected == citation.chunk_id for r in results[1:]), "Trial selection mismatch")
+    require(results[-1].context == results[-2].context and len(results[-1].context) == 2,
+            "Graph context mismatch")
+    print("PASS six extractive trial paths, simulated provider and assignment denial", flush=True)
 
 
 def verify_generation(engine, analyst, query, citation):

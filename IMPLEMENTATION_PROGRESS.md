@@ -1,5 +1,18 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Offline extractive trial execution
+
+Verified origin/develop at 74dc03458a10faea7089f424d6f1014b2b726b13.
+app/evaluation/trials.py and scripts.verify_rag exercised six configurations
+on one assigned incident. The simulated provider abstained without context.
+All five retrieval paths selected the expected citation. Assignment denial,
+usage settlement and 28 paired recovery rankings passed. See
+docs/phase-4-investigations.md for the scope and limitations.
+
+426 tests and 13 subtests passed in 30.36 seconds. All 60 development
+cases passed. Independent sealed evaluation, live local model and guardrail
+validation, production recovery and final acceptance remain open.
+
 ## Phase 4 - Vector recovery and paired retrieval
 
 Verified origin/develop at 40cd80b5daf5221a7338ccb3c7f3e6f9649f8f95.

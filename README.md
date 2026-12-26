@@ -405,6 +405,8 @@ instances to verify encrypted backup recovery, rotated notes, revocation
 and stale worker rejection. All three harnesses apply migrations
 001 through 015. The RAG harness briefly runs two PostgreSQL and two Qdrant
 containers together for a [vector rebuild drill](docs/phase-4-investigations.md#vector-rebuild-drill).
+It runs [six extractive trial paths](docs/phase-4-investigations.md#offline-extractive-trials)
+with a simulated provider and checks assignment and quota settlement.
 It tests interrupted work, citation checks,
 private note rotation and recovery, viewer publication, reassignment and draft expiry
 with synthetic incidents and policies, PostgreSQL,

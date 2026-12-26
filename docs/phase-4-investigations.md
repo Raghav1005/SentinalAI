@@ -151,6 +151,43 @@ reviewers or establish independence. The preflight neither runs the six
 arms nor certifies quality. Generated unit fixtures are excluded from
 evaluation evidence.
 
+## Offline extractive trials
+
+Run `python -m scripts.verify_rag` to exercise all six paths on one
+synthetic access incident. The runner calls app.evaluation.trials.run_trial
+with the same analyst, incident revision and gateway route. It accepts no
+ballots, expected answers or adjudication data. The prompt contains only a
+fixed task, the application-selected topic question and approved passages.
+The incident determines the topic. Raw events stay outside the prompt.
+
+| Path | Passage selection |
+| --- | --- |
+| model | Empty context to test abstention |
+| dense | Dense search with reranking off |
+| hybrid | Dense and lexical fusion with reranking off |
+| reranked | Fusion and cross-encoder reranking of up to 12 candidates |
+| refined | Investigation graph with bounded follow-up and fresh citation reads |
+| verified | Same graph plus a check that the selected passage supports a report recommendation |
+
+Both graph paths retain the application's evidence and access checks.
+All paths use SummaryGateway for authorization, inspection, budget
+reservation and settlement. The runner checks assignment, incident
+revision and evidence again after generation. Only an exact, unambiguous
+passage can be selected. Trial results contain the configuration,
+context IDs, optional selected ID and outcome. No model prose is returned.
+
+The fixture provider copies the first passage or abstains on empty input.
+It cannot read the expected citation. The harness checks the selected
+ID independently, verifies a peer cannot trigger generation and checks
+the PostgreSQL usage ledger. Provider token counts, scanning and guardrail
+models are simulated. PostgreSQL, Qdrant, MiniLM and LangGraph run locally.
+
+This is a wiring and containment test. The baseline has no passage to
+extract. The experiment does not measure unconstrained model ability,
+generate adjudicated observations or rank configurations. Live generation
+remains disabled. Independent labels and repeated runs with a reviewed
+model and working guardrails are still required for quality claims.
+
 ## Six-arm comparison
 
 Run the scorer inside the custodian's offline environment after collecting
