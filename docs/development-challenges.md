@@ -256,6 +256,28 @@ synthetic ballots, altered inputs, unresolved disputes and attempted vote
 changes. See the [custodian instructions](phase-4-investigations.md#independent-review-packets).
 No human review is implied by these tests.
 
+### A local runtime could also list cloud models
+
+**Problem.** The development machine had both local weights and a cloud
+entry in the same model inventory. A tag alone could also point to new
+weights after an update. Sending an investigation prompt based only on
+that tag would leave model identity uncertain.
+
+**Response.** We added an unregistered adapter with a fixed loopback
+destination. It checks the exact tag, reviewed digest and completion
+capability before sending a prompt. The gateway releases reservations
+when these checks fail. There is no automatic download or fallback.
+
+**Why.** Model selection belongs to trusted deployment code. Checking
+metadata before generation also distinguishes a known refusal from
+a timeout after the provider may have consumed resources.
+
+**Evidence.** The [adapter tests](../tests/unit/test_ollama.py) and
+[accounting drill](../scripts/verify_node_usage.py) use a simulated HTTP
+service. The latter verifies the budget effects in PostgreSQL. A trusted
+isolated runtime, model review and live accounting checks remain open.
+See the [adapter limits](phase-4-investigations.md#local-provider-adapter).
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

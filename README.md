@@ -415,6 +415,10 @@ Keep held-out material under the evaluation custodian's control.
 Use the [six-arm comparison](docs/phase-4-investigations.md#six-arm-comparison)
 to score paired offline results against a previously frozen review bundle.
 
+The [local provider adapter](docs/phase-4-investigations.md#local-provider-adapter)
+has no registered model route. The accounting drill exercises its HTTP
+contract in memory with a disposable PostgreSQL ledger.
+
 The [independent review workflow](docs/phase-4-investigations.md#independent-review-packets)
 prepares separate reviewer files, validates returned labels and tracks disputes.
 

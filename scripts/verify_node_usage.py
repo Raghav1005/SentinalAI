@@ -11,8 +11,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+import httpx
+
 from app.events.normalize import Source
-from app.llm_gateway.gateway import Pricing, Response
+from app.llm_gateway.gateway import Pricing
+from app.llm_gateway.ollama import OllamaProvider
 from app.llm_gateway.routing import Resource, Route, SummaryGateway
 from app.operations import overview
 from app.policy import Grant
@@ -23,22 +26,38 @@ from scripts.verify_ingestion import denied
 from scripts.verify_restore import jobs, prepare
 
 
-class FixtureProvider:
+class FixtureServer:
     mode = "success"
     calls = 0
+    model = "fixture:local"
+    digest = "a" * 64
 
-    def upper_bound(self, text):
-        return 128
+    def client(self):
+        return httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False,
+                                 transport=httpx.MockTransport(self.handle))
 
-    async def generate(self, text, max_output):
+    def handle(self, request):
+        if request.url.path == "/api/tags":
+            pin = "b" * 64 if self.mode == "changed" else self.digest
+            return httpx.Response(200, json={"models": [{"name": self.model, "digest": pin}]})
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        require(request.url.path == "/api/generate", "Unexpected local provider operation")
         self.calls += 1
         if self.mode == "timeout":
-            raise TimeoutError("Synthetic timeout after dispatch")
+            raise httpx.ReadTimeout("Synthetic timeout after dispatch")
         body = "{}" if self.mode == "invalid" else '{"summary":"No evidence","uncertainty":"insufficient"}'
-        return Response(body, 100, 32)
+        return httpx.Response(200, json=dict(model=self.model, done=True, done_reason="stop",
+                                            prompt_eval_count=100, eval_count=32, response=body))
 
 
 def exercise(factory, actors):
+    server = FixtureServer()
+    with patch.object(OllamaProvider, "_client", server.client):
+        check_usage(factory, actors, server)
+
+
+def check_usage(factory, actors, server):
     admin, analyst, viewer, importer, worker = actors
     runs = jobs(factory, worker, token_bytes(32))
     events, engine = runs.events, runs.reviews.engine
@@ -51,7 +70,7 @@ def exercise(factory, actors):
     revision = events.update(admin, incident, case["revision"], uuid4(),
                              analyst=analyst.actor, viewer=viewer.actor)["revision"]
 
-    provider = FixtureProvider()
+    provider = OllamaProvider(server.model, server.digest)
     routes = {analyst.tenant: Route(provider, Pricing(100, 100))}
 
     def search(actor, text, **filters):
@@ -76,7 +95,7 @@ def exercise(factory, actors):
     def verify(charged, unknown, failed, reused):
         stats = overview(events, admin, 60)
         node, ledger = stats["nodes"]["intelligence"], stats["gateway"]
-        require(provider.calls == node["calls"] == charged + unknown, "Dispatch count mismatch")
+        require(server.calls == node["calls"] == charged + unknown, "Dispatch count mismatch")
         require(node["unconfirmed"] == ledger["unknown"] == unknown and ledger["reserved"] == 0,
                 "Unconfirmed charge mismatch")
         require(node["input_tokens"] == charged * 100 and node["output_tokens"] == charged * 32
@@ -107,13 +126,14 @@ def exercise(factory, actors):
     verify(2, 0, 0, 1)
     print("PASS two charges, recovered intelligence checkpoint and no repeat dispatch")
 
-    for mode, charged, unknown, failed in (("invalid", 3, 0, 1), ("timeout", 3, 1, 2)):
-        provider.mode = mode
+    for mode, charged, unknown, failed in (("changed", 2, 0, 1), ("invalid", 3, 0, 2),
+                                            ("timeout", 3, 1, 3)):
+        server.mode = mode
         lease = start()
         denied(PermissionError, runs.execute, lease)
         require(runs.status(analyst, lease.run)["status"] == "failed", "Gateway denial retried")
         verify(charged, unknown, failed, 1)
-    print("PASS malformed response charged, timeout unconfirmed and administrator alerted")
+    print("PASS pin mismatch released, malformed response charged, timeout unconfirmed and administrator alerted")
 
 
 def main():

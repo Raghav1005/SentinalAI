@@ -84,6 +84,15 @@ detectors, invalid shapes and excessive input lengths must deny the call.
 No trained weights or thresholds ship with this checkout. Do not substitute
 test detectors or sentiment scores for mandatory moderation.
 
+## Local inference boundary
+
+The optional Ollama adapter has no registered route. Its loopback check
+does not authenticate the process listening on the port. Only use a
+trusted runtime isolated from external networks with model updates
+disabled during inference. Pin a reviewed manifest independently of the
+server inventory. Keep generation disabled until guardrail qualification
+and live model checks are complete. See the [adapter contract](docs/phase-4-investigations.md#local-provider-adapter).
+
 ## Gateway budget boundary
 
 For analyst summaries use SummaryGateway.run with an authenticated Grant

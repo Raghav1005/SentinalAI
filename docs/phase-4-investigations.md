@@ -239,6 +239,43 @@ never overwritten. Each JSON file must fit the 16 MiB limit, including
 formatting and completed labels. After any file creation error, discard
 incomplete output and issue into a fresh directory.
 
+## Local provider adapter
+
+`app.llm_gateway.ollama.OllamaProvider` implements the summary provider
+contract. It is unregistered. No startup configuration, browser input or
+environment variable enables generation. The unit tests and accounting
+drill use in-memory HTTP responses. They do not start Ollama, load weights
+or demonstrate live model quality.
+
+A trusted integration must supply an explicit local tag and the separately
+reviewed manifest SHA-256 digest, plus a tenant route with reviewed prices.
+Use SummaryGateway for authorization, inspection and budgeting. Before
+dispatch the adapter checks /api/tags for a single matching name and digest
+and /api/show for completion capability. It rejects cloud names and remote
+metadata. The client uses only 127.0.0.1 port 11434, ignores proxy settings
+and refuses redirects. The adapter never requests a model download.
+
+The gateway reserves 3,840 input tokens and 256 output tokens per call.
+The adapter rejects prompts over 3,824 UTF-8 bytes. This conservative
+byte limit is an admission check. Actual tokenization and truncation must
+be tested with the approved model. The adapter requests raw, nonstreaming
+JSON with the Summary schema and a fixed seed. The gateway settles reported
+prompt and output counts at configured rates before inspecting the response.
+Local infrastructure costs require separate measurement.
+
+A failed metadata check releases the reservation before prompt dispatch.
+Missing reliable usage after dispatch retains the reservation as unknown.
+An unexpected stop reason, tool request or thinking output with valid
+counts is billed and the structured response denied. A reported overrun
+freezes the tenant budget. Run `python -m scripts.verify_node_usage` for
+the simulated HTTP and real PostgreSQL checks.
+
+Before live use, qualify the guardrails, license, tokenizer and runtime
+version, isolate the service from external networks and prevent model
+changes during a run. The local server is a trust boundary. Its own
+metadata cannot attest to its integrity or prevent a tag change between
+verification and generation. See [security limits](../SECURITY.md).
+
 ## Offline extractive trials
 
 Run `python -m scripts.verify_rag` to exercise all six paths on one
@@ -724,6 +761,7 @@ settlement rounds up to one micro-USD.
 | --- | ---: | ---: | ---: | ---: |
 | Interruption after two searches | 2 | 264 | 2 | 0 |
 | Recovery with checkpoint reuse | 2 | 264 | 2 | 0 |
+| Changed model digest before dispatch | 2 | 264 | 2 | 0 |
 | Malformed response on a new job | 3 | 396 | 3 | 0 |
 | Timeout on a new job | 4 | 396 | 3 | 1 |
 

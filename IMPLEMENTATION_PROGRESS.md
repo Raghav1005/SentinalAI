@@ -1,5 +1,19 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Local provider integration and budget preflight
+
+Local develop includes f3e0b70. The last verified remote commit is
+06aa0ffbbd7deed4d8f6583afd7c7844f8d53440. The optional Ollama adapter
+checks a pinned local model before dispatch. No route is enabled.
+506 tests and 18 subtests passed in 17.13 seconds. All 60 development
+cases passed. scripts.verify_node_usage exercised the adapter through
+simulated HTTP and real PostgreSQL. Digest mismatch released the budget,
+retry reused the checkpoint, rejected output was charged and timeout
+remained unconfirmed. See docs/phase-4-investigations.md for limitations.
+
+Live provider accounting, model and guardrail qualification and human
+evaluation remain open.
+
 ## Phase 4 - Independent review packet preparation
 
 Verified origin/develop at 06aa0ffbbd7deed4d8f6583afd7c7844f8d53440.

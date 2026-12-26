@@ -2,7 +2,7 @@
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Awaitable, Callable, Protocol, runtime_checkable
 from time import perf_counter_ns
 from opentelemetry import trace
 from app import operations
@@ -50,6 +50,11 @@ class Provider(Protocol):
     async def generate(self, text: str, max_output: int) -> Response: ...
 
 
+@runtime_checkable
+class Preflight(Protocol):
+    async def prepare_dispatch(self) -> Callable[[str, int], Awaitable[Response]]: ...
+
+
 @dataclass(frozen=True)
 class Pricing:
     # Integer micro-USD per million tokens. Round up once per call.
@@ -87,13 +92,19 @@ async def invoke(prompt, *, pipeline, provider: Provider, pricing, limits, audit
                 # A DB worker may commit after its caller is cancelled.
                 ticket = await reservation
                 raise
+            if isinstance(provider, Preflight):
+                # Metadata checks never receive the prompt. Release on failure before dispatch.
+                async with asyncio.timeout(5):
+                    generate = await provider.prepare_dispatch()
+            else:
+                generate = provider.generate
             await asyncio.to_thread(audit, "reserved")
             started = perf_counter_ns()
             try:
                 async with asyncio.timeout(10):
                     dispatched = True
                     operations.dispatched()
-                    result = await provider.generate(safe, 256)
+                    result = await generate(safe, 256)
             finally:
                 span.set_attribute("latency.provider_ms", (perf_counter_ns()-started)/1e6)
             if not isinstance(result, Response):
