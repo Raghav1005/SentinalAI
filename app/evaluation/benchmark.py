@@ -139,6 +139,13 @@ def unique(pairs):
     return result
 
 
+def read_json(path):
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    check(len(raw) <= MAX_BYTES, "size")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
@@ -147,10 +154,7 @@ def main(argv=None):
     modes.add_argument("--expect", help="Previously recorded freeze digest")
     args = parser.parse_args(argv)
     try:
-        with args.bundle.open("rb") as stream:
-            raw = stream.read(MAX_BYTES + 1)
-        check(len(raw) <= MAX_BYTES, "size")
-        bundle = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        bundle = read_json(args.bundle)
         report = prepare(bundle) if args.corpus else validate(bundle)
         check(args.expect is None or args.expect == report["freeze"], "freeze_mismatch")
     except Invalid as exc:

@@ -1,5 +1,17 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Six-arm comparison scoring
+
+Verified origin/develop at 0b364217208d83e80a1859bcd7cfaa8dc1ffadbf.
+app/evaluation/comparison.py validates paired offline results against the
+frozen review bundle, scores adjudicated labels and blocks safety failures.
+See docs/phase-4-investigations.md for input format and interpretation.
+
+416 tests and 13 subtests passed in 30.27 seconds. All 60 development
+cases passed. Comparison tests used generated observations only. Real
+six-arm execution, independent labels and sealed evaluation, production
+recovery validation and final acceptance remain open.
+
 ## Phase 4 - Independent benchmark preparation
 
 Verified origin/develop at 48d3a7916ce1c76bcc9636fa34b8d826a1d8fc4c.

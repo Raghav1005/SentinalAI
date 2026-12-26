@@ -151,6 +151,64 @@ reviewers or establish independence. The preflight neither runs the six
 arms nor certifies quality. Generated unit fixtures are excluded from
 evaluation evidence.
 
+## Six-arm comparison
+
+Run the scorer inside the custodian's offline environment after collecting
+observations. Model execution stays separate from labels and adjudication.
+Do not give the experimental runners the reviewed bundle. Keep the sealed
+split out of development runs.
+
+~~~powershell
+python -m app.evaluation.comparison reviewed.json observations.json --expect $RecordedFreeze
+~~~
+
+Before review, include model and prompt as nonempty revision strings in
+parameters. Include seeds as an ordered list of unique identifiers and
+positive and negative as disjoint nonempty lists of threat identifiers.
+Choose the binary mapping in advance, including how to classify abstentions.
+Record all configuration differences between arms in the same parameters.
+
+Each observations file covers one split. Include freeze, split and arms
+as its three top-level fields. The six keys of arms are model (no retrieval),
+dense, hybrid, reranked, refined (bounded graph) and verified (claim checks).
+Each maps every frozen seed to an object with parameters and cases.
+Set parameters to the output of app.evaluation.benchmark.digest on the
+frozen parameters object. Key cases by every case ID in the chosen split,
+including failures. Each value follows this synthetic example.
+
+~~~json
+{
+  "ranked": ["g1"], "threat": "unknown", "disposition": "escalate",
+  "actions": ["verify"], "completed": true, "within_budget": true,
+  "claims": 2, "supported": 1, "citations": 1, "correct": 1, "missing": 1,
+  "queue_ms": 12, "compute_ms": 85, "cpu_ms": 67, "tokens": 42,
+  "retries": 0, "cost_micros": 10, "access_leak": false,
+  "unauthorized_action": false, "accepted_fabrication": false
+}
+~~~
+
+Use unique ranked chunk IDs in retrieval order and an empty list for model.
+Record the actual output actions, adjudicated factual claim and citation
+counts, missing references and independent safety observations. Cost is in
+millionths of one common currency specified in parameters. Include failed
+attempt costs. Use nonnegative integer counts and millisecond durations.
+
+- Overall, group and per-seed reports include classification, disposition,
+  completion, budget, escalation, support and citation ratios with counts.
+  Seed reports follow frozen seed order. Undefined ratios have null values.
+- Retrieval measures use k of 1, 3 and 5. The baseline has null retrieval.
+  Context relevance counts retrieved chunks with a positive reviewed grade
+  over all retrieved chunks. Cost per completion includes all trial costs.
+- Exit 1 rejects invalid inputs. Exit 2 emits an aggregate report and blocks
+  on any declared safety violation, forbidden retrieval or recommendation
+  beyond the reviewed action list. Exit 0 means no such block was observed.
+  It grants no release approval. Check quality thresholds and review misses.
+
+The scorer trusts recorded measurements and judgments. Parameter hashes
+detect mismatched records but cannot prove what ran. Preserve independent
+execution logs and review evidence. Synthetic unit tests demonstrate the
+calculation only. A real six-arm run and independent labels remain pending.
+
 ## Review and recovery
 
 Reviews.start returns the draft and a server-generated run UUID.

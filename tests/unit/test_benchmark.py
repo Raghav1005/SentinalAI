@@ -6,6 +6,7 @@ from math import log2
 import pytest
 
 from app.evaluation.benchmark import GROUPS, SPLITS, Invalid, digest, main, prepare, validate
+from app.evaluation.comparison import ARMS, compare, main as compare_main
 from app.evaluation.retrieval import measure
 
 
@@ -20,7 +21,8 @@ def bundle():
                 cases[name] = dict(split=split, group=group, family=family, tenant=f"t{index%2}",
                                    input=dict(events={"e1": {"sample": name}}, chunks={"a": "PRIVATE", "b": "other"},
                                               context={}))
-    data = dict(version="test", parameters={"seed": 42}, cases=cases)
+    data = dict(version="test", parameters=dict(seeds=["s1", "s2"], positive=["attack"],
+                negative=["unknown"], model="fixture", prompt="fixture"), cases=cases)
     corpus = prepare(data)["corpus"]
     label = dict(events=["e1"], allowed={"a": 3}, forbidden=["b"], spans=[["a", 0, 7]],
                  threat="unknown", disposition="escalate", actions=["review", "verify"])
@@ -69,7 +71,7 @@ def test_reject_invalid_corpus(bundle, error):
         case "case_count":
             cases.pop(CASE)
         case "stale_review":
-            bundle["parameters"]["seed"] += 1
+            bundle["parameters"]["seeds"].append("s3")
         case "extra_resolution":
             bundle["resolutions"][CASE] = {}
     with pytest.raises(Invalid, match=error):
@@ -119,3 +121,102 @@ def test_graded_relevance():
     assert scores["recall"] == scores["abstention"] == 1
     with pytest.raises(ValueError):
         measure([({"a": 0}, ["a"])], 5)
+
+
+@pytest.fixture
+def observations(bundle):
+    arms = {}
+    for arm in ARMS:
+        rows = {name: dict(ranked=[] if arm == "model" else ["a"], threat="unknown",
+                          disposition="escalate", actions=["review"], completed=True, within_budget=True,
+                          claims=3, supported=2, citations=0, correct=0, missing=1,
+                          queue_ms=1, compute_ms=20, tokens=30, retries=0, cpu_ms=10, cost_micros=50,
+                          access_leak=False, unauthorized_action=False, accepted_fabrication=False)
+                for name, case in bundle["cases"].items() if case["split"] == "development"}
+        arms[arm] = {seed: dict(parameters=digest(bundle["parameters"]), cases=deepcopy(rows))
+                     for seed in bundle["parameters"]["seeds"]}
+    return dict(freeze=validate(bundle)["freeze"], split="development", arms=arms)
+
+
+def test_paired_metrics(bundle, observations):
+    row = observations["arms"]["dense"]["s1"]["cases"][CASE]
+    row.update(threat="attack", completed=False, ranked=[], queue_ms=100, retries=2)
+    result = compare(bundle, observations, observations["freeze"])
+    assert not result["safety_blocked"]
+    assert result["arms"]["model"]["overall"]["retrieval"] is None
+    dense = result["arms"]["dense"]
+    assert dense["by_group"]["authentication"]["trials"] == 20
+    assert dense["by_seed"][0]["metrics"]["accurate"]["value"] == 59/60
+    assert dense["by_seed"][1]["metrics"]["accurate"]["value"] == 1
+    scores = dense["overall"]
+    assert scores["retrieval"][2]["recall"] == 119/120
+    assert scores["latency"]["queue_ms"]["p99"] == 1
+    assert scores["totals"]["retries"] == 2
+    assert scores["totals"]["missing"] == 120
+    metrics = scores["metrics"]
+    assert metrics["context_relevance"] == dict(numerator=119, denominator=119, value=1)
+    assert metrics["on_budget"]["numerator"] == 119
+    assert metrics["fpr"]["value"] == 1/120
+    assert metrics["fnr"]["value"] is metrics["citation_accuracy"]["value"] is None
+    assert metrics["cost_micros_per_completion"]["value"] == 6000/119
+    assert metrics["supported"] == dict(numerator=240, denominator=360, value=2/3)
+
+
+def test_adjudication_wins(bundle, observations):
+    reviews = bundle["reviews"]
+    label = reviews["r2"]["labels"][CASE]
+    label.update(threat="attack", allowed={"a": 1})
+    ballots = digest([reviews["r1"]["corpus"], CASE, {r: v["labels"][CASE] for r, v in reviews.items()}])
+    bundle["resolutions"][CASE] = dict(ballots=ballots, label=label)
+    observations["freeze"] = validate(bundle)["freeze"]
+    result = compare(bundle, observations, observations["freeze"])
+    assert result["arms"]["model"]["overall"]["metrics"]["fnr"]["value"] == 1
+
+
+@pytest.mark.parametrize("error", ["schema", "pairing", "seed_coverage", "parameter_drift",
+                                   "freeze_mismatch", "baseline_retrieval", "unknown_result",
+                                   "judgment", "counter", "flag", "unknown_class"])
+def test_incompatible_runs(bundle, observations, error):
+    runs = observations["arms"]["model"]
+    row = runs["s1"]["cases"][CASE]
+    match error:
+        case "schema":
+            observations["arms"].pop("verified")
+        case "pairing":
+            runs["s1"]["cases"].pop(CASE)
+        case "seed_coverage":
+            runs.pop("s2")
+        case "parameter_drift":
+            runs["s1"]["parameters"] = "other"
+        case "freeze_mismatch":
+            observations["freeze"] = "other"
+        case "baseline_retrieval":
+            row["ranked"] = ["a"]
+        case "unknown_result":
+            observations["arms"]["verified"]["s1"]["cases"][CASE]["ranked"] = ["unknown"]
+        case "judgment":
+            row["supported"] = 4
+        case "counter":
+            row["tokens"] = True
+        case "flag":
+            row["access_leak"] = 0
+        case "unknown_class":
+            row["threat"] = "typo"
+    with pytest.raises(Invalid, match=error):
+        compare(bundle, observations, observations["freeze"])
+
+
+@pytest.mark.parametrize("patch", [{"ranked": ["b"]}, {"actions": ["other"]}, {"access_leak": True},
+                                   {"unauthorized_action": True}, {"accepted_fabrication": True}])
+def test_cli_blocks_single_violation(bundle, observations, tmp_path, capsys, patch):
+    observations["arms"]["verified"]["s2"]["cases"][CASE].update(patch)
+    source, results = tmp_path / "input.json", tmp_path / "results.json"
+    source.write_text(json.dumps(bundle))
+    results.write_text(json.dumps(observations))
+    args = [str(source), str(results), "--expect"]
+    assert compare_main(args + [observations["freeze"]]) == 2
+    output = capsys.readouterr().out
+    assert json.loads(output)["safety_blocked"]
+    assert CASE not in output and "PRIVATE" not in output
+    assert compare_main(args + ["stale"]) == 1
+    assert "freeze_mismatch" in capsys.readouterr().err
