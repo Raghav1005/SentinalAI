@@ -1,5 +1,16 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Unlabeled retrieval evaluation
+
+- Ran 60 development and 60 sealed cases with local guardrails, lexical retrieval,
+  MiniLM embeddings and a cross-encoder. Kept machine observations outside Git.
+- All 120 withdrawal checks passed. Of 87 scored queries, dense retrieval selected
+  evidence for 80 and lexical retrieval for 79. They agreed on 54 of 73 joint
+  selections. The cross-encoder produced zero qualifying selections.
+- Both independent review packets still have 120 missing labels each. No accuracy
+  claim, tuning on sealed cases, Qwen generation or six-arm acceptance run.
+  Investigate coverage with development data only.
+
 ## Phase 4 - Abstention with unrelated evidence
 
 The shared trial prompt now treats unrelated material as insufficient.

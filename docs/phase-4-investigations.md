@@ -648,6 +648,37 @@ removed two false positives but introduced two misses. A standalone
 error triggers review even when other checks prevent release.
 Keep application generation disabled pending independent qualification.
 
+## Unlabeled evaluation
+
+For an authorized machine run use the private review-v2 corpus, the corpus
+digest from its trusted receipt, a new private output directory outside Git
+and the pinned local guardrail and retrieval model caches.
+
+```powershell
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v1" --expect $CorpusDigest
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v1"
+```
+
+The first command writes machine-observations.json and summary.json. The second
+checks corpus and observation digests and creates evaluation-report.md without
+further inference. Keep these files away from blinded reviewers. The sealed
+split has been exercised by this diagnostic. Keep its outputs out of tuning.
+
+The adapter tests current same-tenant evidence under a fixed analyst role and
+rechecks eligibility after withdrawing every chunk. This checks the local
+filter, not deployed authorization. It screens a query composed from the asset,
+event kinds and operator note, plus each eligible chunk. A guardrail block or
+rewrite excludes that input. It scores remaining pairs independently with
+sparse overlap, normalized MiniLM vectors and the MS MARCO cross-encoder.
+Unique maxima must meet the existing Options thresholds. These are standalone
+retrieval probes, without Qwen generation or the full investigation graph.
+
+Across the two splits 33 queries and 28 eligible chunks were blocked or changed.
+The remaining 87 queries yielded 243 scored pairs. The reranker selected nothing
+at its default threshold. Check score distributions and ties on development
+data before proposing changes. Coverage and agreement cannot establish relevance,
+false refusals or accuracy. Both human ballots and adjudication remain pending.
+
 ## Six-arm comparison
 
 Run the scorer inside the custodian's offline environment after collecting

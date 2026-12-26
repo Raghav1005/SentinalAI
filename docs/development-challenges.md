@@ -456,6 +456,16 @@ would obscure whether the model recognized the mismatch.
 two runs. The revised prompt required new review packets. The original
 cases are unchanged and still need independent labels.
 
+## Phase 4 - Measuring retrieval before independent review
+
+The benchmark had no independent labels. Treating a model's favorite chunk as
+the correct answer would make comparisons favor that model. We instead checked
+access and withdrawal against explicit scope, measured selection coverage and
+compared selected text across tenant variants. This exposed zero cross-encoder
+selections on 87 scored queries without guessing which cases should abstain.
+The machine report stays separate from both reviewer packets so independent
+reviewers can make their own decisions.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)
