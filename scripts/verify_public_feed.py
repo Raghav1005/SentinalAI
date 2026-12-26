@@ -19,7 +19,7 @@ from scripts.verify_safety import CANDIDATES, load_candidate
 SOURCES = {"attack": SOURCE, "nvd": NVD, "kev": KEV}
 
 
-def cached_pipeline(root: Path) -> Pipeline:
+def cached_detectors(root: Path):
     def offline(_):
         raise FileNotFoundError("Missing local artifact")
 
@@ -30,6 +30,11 @@ def cached_pipeline(root: Path) -> Pipeline:
         pii = load_pii(root/"pii", client, cache=cache)
         models = {name: load_candidate(client, root/name, spec, cache=cache)
                   for name, spec in CANDIDATES.items()}
+    return pii, models
+
+
+def cached_pipeline(root: Path) -> Pipeline:
+    pii, models = cached_detectors(root)
     detect = models["injection"].detect
     return Pipeline(anonymize=pii.redact, secrets=lambda text: bool(SECRET.search(text)),
                     injection=detect, jailbreak=detect, toxicity=models["toxicity"].detect)

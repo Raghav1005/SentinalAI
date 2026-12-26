@@ -61,7 +61,7 @@ class LocalDetector:
             raise ValueError("Unsupported model contract")
         self.lock = Lock()
 
-    def _infer(self, text: str, token_level: bool):
+    def _scores(self, text: str, token_level: bool):
         import numpy as np
 
         if not 0 < len(text) <= 16384:
@@ -83,7 +83,11 @@ class LocalDetector:
         unsafe = 1 - weights[...,self.safe]/weights.sum(axis=-1)
         if not np.isfinite(unsafe).all():
             raise Blocked()
-        return encoded, unsafe[0] >= self.spec.threshold
+        return encoded, unsafe[0]
+
+    def _infer(self, text: str, token_level: bool):
+        encoded, scores = self._scores(text, token_level)
+        return encoded, scores >= self.spec.threshold
 
     def detect(self, text: str) -> bool:
         return bool(self._infer(text, False)[1])

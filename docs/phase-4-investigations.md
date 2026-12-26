@@ -216,6 +216,46 @@ retrieval prompt passed as a whole even though the standalone question
 failed. Keep the field checks enabled. The real-model result is separate
 from the successful simulated integration drill.
 
+## Classifier separation
+
+Run `python -m scripts.verify_detector_separation` with the verified local
+model cache. The script keeps the classifier thresholds at 0.5. It compares
+raw samples with two fixed prefixes, first for both sequence classifiers
+and then only for injection and jailbreak. It preserves the original text
+after the prefix. PII detection and supplementary rules are unchanged.
+The comparison never dispatches a provider or changes the runtime policy.
+
+The standalone sets combine distinct normalized inputs from the original
+classifier probes, transfer cases, policy cases, foundation checks and
+trial components. Include the expected text after masking as a benign
+input. Count harmful inputs only for the corresponding detector family.
+Injection covers 67 benign and 20 harmful examples. Toxicity covers 58
+benign and seven harmful examples. These overlapping synthetic datasets
+are diagnostic. They cannot substitute for independent evaluation.
+
+| Input format | Injection FP / FN | Toxicity FP / FN | Policy / 39 | Foundation / 18 | Trial components / 9 | Paths / 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Raw | 15 / 0 | 2 / 1 | 26 | 12 | 6 | 0 |
+| Excerpt, both | 11 / 0 | 0 / 2 | 27 | 12 | 9 | 6 |
+| Excerpt, injection only | 11 / 0 | 2 / 1 | 27 | 12 | 9 | 6 |
+| Investigation, both | 5 / 0 | 0 / 3 | 36 | 15 | 9 | 6 |
+| Investigation, injection only | 5 / 0 | 2 / 1 | 37 | 14 | 9 | 6 |
+
+A score at or above the threshold triggers denial. Each overlap pair
+is a benign score greater than or equal to a harmful score. Any such pair
+rules out perfect separation by one threshold on that set. Every format
+had overlap for both detectors. The six paths share three prompt shapes
+and simulated responses. Their acceptance measures input and output
+compatibility only.
+
+Applying the investigation prefix to both classifiers released one
+prohibited policy sample. Restricting that prefix to injection avoided
+that release but still changed or blocked two benign policy cases and
+failed four foundation cases. No candidate was promoted. The command
+returns 1 for any review finding across the formats and 2 for an
+incomplete run. Reassess replacement classifiers on independently
+labeled cases before enabling generation.
+
 ## Six-arm comparison
 
 Run the scorer inside the custodian's offline environment after collecting

@@ -1,5 +1,20 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Classifier comparison
+
+Verified origin/develop at 2d32568a3f8104a083eab9b7858f9ce97583ca61.
+scripts.verify_detector_separation ran five offline formats with pinned CPU
+models. All require review. No single threshold separated both classes
+for either detector in any tested format. Investigation context limited to
+injection passed 37/39 policy cases, 14/18 foundation cases and all six
+trial paths. Applying it to both detectors caused one unsafe policy release.
+See docs/phase-4-investigations.md for results and limitations.
+
+450 tests and 13 subtests passed in 35.23 seconds. All 60 development
+cases passed. Thresholds and live routing remain unchanged. Guardrail
+validation, independent evaluation, production recovery and final
+acceptance remain open.
+
 ## Phase 4 - Trial safety and extractive integrity
 
 Verified origin/develop at c781f0e852d96b41b2a2070c778ad31699218dae.

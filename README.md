@@ -192,6 +192,11 @@ It exercises the cached detectors on the holdout and extractive trial
 inputs without sending anything to a provider. The current result is
 REVIEW. Live generation remains disabled.
 
+Run `python -m scripts.verify_detector_separation` to compare the
+[offline classifier formats](docs/phase-4-investigations.md#classifier-separation)
+and check whether a single threshold can separate the labeled examples.
+The command uses the existing model cache. All five formats require review.
+
 Use `python -m scripts.verify_policy --download --cache` to compare the original
 classifier against three experimental context formats. All four run
 on the same 39 cases plus 12 standalone injection and jailbreak probes.
