@@ -239,6 +239,42 @@ never overwritten. Each JSON file must fit the 16 MiB limit, including
 formatting and completed labels. After any file creation error, discard
 incomplete output and issue into a fresh directory.
 
+### Blind adjudication
+
+When collection reports disputes, keep merged.json private. For an
+independent third assessment, use the original returned ballots to
+export a smaller packet instead of sending the full bundle.
+
+~~~powershell
+python -m app.evaluation.review_packets collect corpus.json issued/private-manifest.json first.json second.json disputed.json --expect $ManifestDigest --disputes-only
+~~~
+
+Exit 2 means disputed.json was written with open decisions. With no
+disputes the export fails with no_disputes. Use ordinary collection
+to obtain the freeze digest in that case.
+
+Give only disputed.json to an authorized adjudicator. Each disputed row
+contains the tenant, original input and a blank label. The packet omits
+the votes, reviewer names, case names, split and experiment settings.
+Input text may still reveal context. The adjudicator fills every label
+in a copy called decisions.json and checks it locally.
+
+~~~powershell
+python -m app.evaluation.review_packets check decisions.json --decisions
+~~~
+
+This checks label structure and evidence references. The custodian then
+verifies the exact dispute set, unchanged inputs and original ballots.
+
+~~~powershell
+python -m app.evaluation.review_packets collect corpus.json issued/private-manifest.json first.json second.json reviewed.json --expect $ManifestDigest --decisions decisions.json
+~~~
+
+Record the freeze digest from exit 0. The batch digest covers the complete
+collected bundle, including agreed cases. Reissue after any ballot change.
+Digests check consistency. Use the review log to establish who made each
+decision and verify independence separately.
+
 ## Local provider adapter
 
 `app.llm_gateway.ollama.OllamaProvider` implements the summary provider

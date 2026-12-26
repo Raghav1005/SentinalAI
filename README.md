@@ -428,6 +428,9 @@ checks weight identity offline and reports pending review.
 The [independent review workflow](docs/phase-4-investigations.md#independent-review-packets)
 prepares separate reviewer files, validates returned labels and tracks disputes.
 
+A [blind adjudication option](docs/phase-4-investigations.md#blind-adjudication)
+shares only disputed inputs and keeps both original votes private.
+
 The 60 development cases exercise routing, evidence checks, candidate
 mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
 with simulated empty guidance. The restore drill uses two disposable PostgreSQL

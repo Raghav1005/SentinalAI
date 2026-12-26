@@ -1,5 +1,16 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Blind adjudication of disputed labels
+
+Verified origin/develop at 59338ed8de1623d2a17c39e53917d4cde01c633f.
+The optional third assessment exports only disputed inputs and blank
+labels. Local checks validate evidence references. Collection verifies
+the original ballots, exact dispute set and unchanged inputs.
+
+532 tests, 18 subtests and 60 development cases passed. Review fixtures
+were synthetic. Independent human evaluation, guardrail qualification
+and live provider accounting remain open.
+
 ## Phase 4 - Node accounting under incomplete and excessive usage
 
 Verified origin/develop at 6e53b0b0d1f8b4f30b0ad055e98dba8255469175.

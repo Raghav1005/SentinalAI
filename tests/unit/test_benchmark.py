@@ -322,3 +322,60 @@ def test_packet_cli_disputes(review_inputs, tmp_path, capsys):
     assert packets.main(args) == 1 and out.read_bytes() == original
     captured = capsys.readouterr()
     assert "PRIVATE" not in captured.out + captured.err and CASE not in captured.out + captured.err
+
+
+def test_dispute_packet_cli(review_inputs, tmp_path, capsys):
+    corpus, manifest, issued = review_inputs
+    row = next(iter(issued[0]["cases"].values()))
+    row["label"]["actions"] = []
+    paths = [tmp_path / name for name in ("source", "mapping", "first", "second")]
+    for path, value in zip(paths, [corpus, manifest, *issued], strict=True):
+        packets.save(path, value)
+    args = ["collect", *map(str, paths), "--expect", digest(manifest)]
+    target, final = tmp_path / "disputed", tmp_path / "reviewed"
+    assert packets.main(args + [str(target), "--disputes-only"]) == 2
+    packet = json.loads(target.read_text())
+    assert set(packet) == {"batch", "cases"}
+    decision, = packet["cases"].values()
+    assert decision == dict(input=row["input"], tenant=row["tenant"], label=None)
+    assert all(key not in target.read_text() for key in ("development", "sealed", "escalate", "reviewer"))
+    check = ["check", str(target), "--decisions"]
+    assert packets.main(check) == 1
+    assert "missing_label" in capsys.readouterr().out
+    assert packets.main(args + [str(final), "--decisions", str(target)]) == 1
+    assert not final.exists()
+    decision["label"] = row["label"]
+    target.write_text(json.dumps(packet))
+    assert packets.main(check) == 0
+    assert packets.main(check[:-1]) == 1
+    assert packets.main(args + [str(final), "--decisions", str(target)]) == 0
+    assert validate(json.loads(final.read_text()))["resolved"] == 1
+    captured = capsys.readouterr()
+    assert "PRIVATE" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("fault", ["stale_decisions", "decision_coverage", "changed_input",
+                                   "missing_label", "unknown_event", "schema"])
+def test_reject_changed_decisions(review_inputs, fault):
+    corpus, manifest, issued = review_inputs
+    label = next(iter(issued[0]["cases"].values()))["label"]
+    label["actions"] = []
+    bundle = packets.collect(corpus, manifest, issued, digest(manifest))
+    packet = packets.dispute_packet(bundle)
+    row, = packet["cases"].values()
+    row["label"] = deepcopy(label)
+    match fault:
+        case "stale_decisions":
+            next(iter(bundle["reviews"]["r2"]["labels"].values()))["actions"].reverse()
+        case "decision_coverage":
+            packet["cases"].clear()
+        case "changed_input":
+            row["input"]["events"].clear()
+        case "missing_label":
+            row["label"] = None
+        case "unknown_event":
+            row["label"]["events"] = ["missing"]
+        case "schema":
+            row["extra"] = True
+    with pytest.raises(Invalid, match=fault):
+        validate(packets.apply_decisions(bundle, packet))

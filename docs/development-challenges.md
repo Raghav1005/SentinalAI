@@ -329,6 +329,22 @@ the output cap independently. Unknown usage stays visible for review.
 **Evidence.** The drill confirmed 1,028 charged tokens, six micro-USD
 and two unconfirmed calls. The frozen tenant could make no further call.
 
+### Phase 4 - Blind assessment of disputed labels
+
+**Problem.** The full review bundle exposes agreed cases and both prior
+votes to a third reviewer. Seeing those votes can influence the decision.
+
+**Approach.** Export disputed inputs with blank labels. Rebuild the original
+bundle at collection and check its digest, each disputed row and the final
+label references before writing the reviewed file.
+
+**Why.** The adjudicator can work independently with less data. The
+custodian retains the evidence needed to reproduce the final decisions.
+
+**Evidence.** Generated fixtures cover a disputed case among 120 cases,
+changed inputs, stale ballots, incomplete coverage and invalid labels.
+Human independence and actual benchmark quality still need separate review.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)
