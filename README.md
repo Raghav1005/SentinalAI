@@ -403,7 +403,9 @@ mapping and benign lookalikes. The event harness checks lease recovery and the p
 with simulated empty guidance. The restore drill uses two disposable PostgreSQL
 instances to verify encrypted backup recovery, rotated notes, revocation
 and stale worker rejection. All three harnesses apply migrations
-001 through 015. The RAG harness tests interrupted work, citation checks,
+001 through 015. The RAG harness briefly runs two PostgreSQL and two Qdrant
+containers together for a [vector rebuild drill](docs/phase-4-investigations.md#vector-rebuild-drill).
+It tests interrupted work, citation checks,
 private note rotation and recovery, viewer publication, reassignment and draft expiry
 with synthetic incidents and policies, PostgreSQL,
 Qdrant and local CPU models.

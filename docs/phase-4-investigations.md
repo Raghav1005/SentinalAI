@@ -364,7 +364,41 @@ established. A trusted archive is essential because pg_restore executes SQL.
 
 This drill keeps the keys and simulated revocation outside the snapshot in
 the same process. Durable key escrow, independent change replay, offsite
-storage, vector recovery and production recovery targets remain untested.
+storage and production recovery targets remain untested.
+
+## Vector rebuild drill
+
+Run `python -m scripts.verify_rag` with the cached MiniLM models and local
+Docker images. The runner snapshots the synthetic PostgreSQL schema using
+the encrypted restore fixture. It restores into a separate database and
+starts a second TLS Qdrant instance with empty storage and fresh keys.
+It republishes seven approved sources from the restored catalog. No
+original vector data is copied. The live application stays disconnected.
+
+The runner checks five public and two private points and validates an
+original analyst citation against the restored SQL catalog. It compares
+ordered chunk IDs and content hashes on seven queries in four retrieval
+modes. It denies the private citation to a peer and a foreign tenant.
+Revoking the policy in the restored database must immediately hide it
+even with its vector still present. Republishing the source must prune
+that point and preserve the unrelated private incident.
+
+| Retrieval mode | Recall@1 | Recall@5 | Original median ms | Rebuilt median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Dense | 0.917 | 1.000 | 286.3 | 205.6 |
+| Lexical | 0.750 | 1.000 | 278.3 | 205.6 |
+| Hybrid | 0.917 | 1.000 | 295.1 | 264.0 |
+| Hybrid with reranking | 0.917 | 1.000 | 337.9 | 281.8 |
+
+One local run matched all 28 rankings. Precision@5 was 0.233 across
+modes using a fixed denominator of five. Six queries had seven relevant
+sources in total. All modes abstained on the withdrawn identifier.
+Three queries shared the exact identifier lookup. The small sample and
+sequential runs with shared model instances preclude speed or quality
+conclusions. Scanner and guardrail models were simulated. This tests
+reconstruction from approved SQL records. Production failover, offsite
+backups, post-snapshot deletion replay and the six-arm generation
+experiment still need separate evidence.
 
 ## Viewer release
 

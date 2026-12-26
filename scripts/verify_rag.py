@@ -36,7 +36,11 @@ RULE = "59d42c31-031d-4ee0-8c42-01ab7431fed0"
 DATE = datetime(2020, 1, 1, tzinfo=UTC)
 
 
-def evaluate(engine, analyst):
+SOURCES = ("attack", "nvd", "kev", "owasp", "sigma", "policy", "incident")
+
+
+def evaluate(engine, analyst, stage):
+    rankings = {}
     queries = [
         ("What protects passwords in storage?", {"owasp"}),
         ("Which events record failed logon attempts?", {"sigma"}),
@@ -52,10 +56,66 @@ def evaluate(engine, analyst):
             result = engine.search(analyst, query, Options(mode=mode, rerank=rerank))
             sources = [c.source for c in result.evidence]
             require(len(set(sources)) == len(sources), "Expected one record per fixture source")
+            rankings[mode, rerank, query] = tuple((c.chunk_id, c.chunk_hash) for c in result.evidence)
             rows.append((relevant, sources))
             times.append(result.timings_ms["total"])
-        print("synthetic-rag-v1", mode, rerank, json.dumps(
+        print("synthetic-rag-v1", stage, mode, rerank, json.dumps(
             dict(metrics=[measure(rows, k) for k in (1, 3, 5)], median_ms=sorted(times)[3])), flush=True)
+
+
+    return rankings
+
+
+def verify_rebuild(root, cid, engine, actors, citation, baseline):
+    """Recreate both collections in a fresh stack, without copying any vectors."""
+    from secrets import token_bytes
+    from time import monotonic
+    from app.rag.index import PRIVATE
+    from scripts.verify_restore import prepare, recover, snapshot
+
+    _, admin, _, analyst, peer, foreign, *_ = actors
+    key, context = token_bytes(32), b"rag-recovery/" + uuid4().bytes
+    archive = snapshot(cid, key, context)
+    start = monotonic()
+    folder = root / "replacement"
+    folder.mkdir()
+    with (database(root, image("postgres", "16-alpine")) as target,
+          qdrant(folder / "vectors") as clients):
+        factory = prepare(target, root, [])
+        recover(target, archive, key, context, "")
+        catalog = Catalog(partial(factory, dbname="restored"))
+        encoder, pipeline = engine.encoder, engine.pipeline
+        writer = Writer(clients[0])
+        writer.initialize(encoder)
+        rebuilt = Retrieval(catalog, Reader(clients[1]), encoder, pipeline)
+        collections = (PUBLIC, PRIVATE)
+
+        def counts():
+            return tuple(clients[1].count(name, exact=True).count for name in collections)
+
+        require(counts() == (0, 0), "Recovery target already populated")
+        for source in SOURCES:
+            require(catalog.publish(admin, source, writer, encoder, pipeline) == 1,
+                    "Unexpected rebuilt source count")
+        require(counts() == (5, 2), "Incomplete collection rebuild")
+        rebuilt.validate(analyst, (citation,))
+        print(f"PASS restored SQL and rebuilt seven sources in {monotonic()-start:.2f}s", flush=True)
+        observed = evaluate(rebuilt, analyst, "rebuilt")
+        require(observed == baseline, "Citation identity, hash or rank changed during recovery")
+        for actor in (peer, foreign):
+            denied(PermissionError, rebuilt.validate, actor, (citation,))
+            require(not rebuilt.search(actor, "review access permissions", source="policy").evidence,
+                    "Recovered private policy leaked")
+        catalog.revoke(admin, citation.document_id)
+        denied(PermissionError, rebuilt.validate, analyst, (citation,))
+        require(not rebuilt.search(analyst, "review access permissions", source="policy").evidence,
+                "Revoked vector survived SQL access checks")
+        require(catalog.publish(admin, "policy", writer, encoder, pipeline) == 0
+                and counts() == (5, 1), "Rebuild resurrected revoked content")
+        require(rebuilt.search(analyst, "backup server", source="incident",
+                               options=Options(dense_min=-1, rerank=0)).evidence,
+                "Unrelated private evidence lost")
+        print("PASS 28 paired rankings, private access, revocation and selective pruning", flush=True)
 
 
 def exercise(factory, actors, clients, root, cid):
@@ -109,7 +169,7 @@ def exercise(factory, actors, clients, root, cid):
     add(docs.POLICY, "The team reviews access permissions every quarter.\nATT&CK: T9999", "access-policy")
     add(docs.REPORT, "The backup server experienced a storage failure during maintenance.", "backup")
     require(len(list(vault.glob("*.sealed"))) == 4, "Missing quarantine")
-    for source in ("attack", "nvd", "kev", "owasp", "sigma", "policy", "incident"):
+    for source in SOURCES:
         count = catalog.publish(admin, source, writer, encoder, pipeline)
         require(count == 1, "Unexpected publication count for " + source)
     print("PASS seven sources, approvals, sealed reader and reconciled publication", flush=True)
@@ -291,7 +351,8 @@ def exercise(factory, actors, clients, root, cid):
     require(not search(analyst, query, category="other").evidence, "Category mismatch")
     require(engine.search(analyst, "failed logon", identifier=RULE,
                           options=Options(rerank=0, dense_min=-1)).evidence, "Missing rule")
-    evaluate(engine, analyst)
+    baseline = evaluate(engine, analyst, "original")
+    verify_rebuild(root, cid, engine, actors, citation, baseline)
     for identifier, sources in (("T9999", {"attack"}), ("CVE-2020-0001", {"kev", "nvd"}),
                                 ("CVE-2020-0000", set()), (RULE, {"sigma"})):
         result = engine.search(analyst, identifier)

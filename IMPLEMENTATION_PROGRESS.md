@@ -1,5 +1,18 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Vector recovery and paired retrieval
+
+Verified origin/develop at 40cd80b5daf5221a7338ccb3c7f3e6f9649f8f95.
+scripts.verify_rag restored an encrypted SQL snapshot and rebuilt both
+Qdrant collections with the cached CPU models. Replacement startup through
+first restored citation validation took 9.85 seconds. All 28 ordered
+rankings matched. Private isolation, revocation, pruning and cleanup passed.
+See docs/phase-4-investigations.md for the synthetic retrieval results.
+
+416 tests and 13 subtests passed in 35.50 seconds. All 60 development
+cases passed. Independent labels, sealed six-arm generation results,
+production recovery validation and final acceptance remain open.
+
 ## Phase 4 - Six-arm comparison scoring
 
 Verified origin/develop at 0b364217208d83e80a1859bcd7cfaa8dc1ffadbf.
