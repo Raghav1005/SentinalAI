@@ -309,6 +309,29 @@ layer or license metadata was present. Independently verify the source,
 license and digest before considering activation. The gateway still
 limits requests to a 4,096-token context.
 
+### Publisher records
+
+Add `--source distilled-q4` or `--source qwen25-q4` to either command.
+The verifier compares the checked weights with the selected publisher's
+pinned LFS SHA-256 and byte count before any runtime request. A mismatch
+exits 1. Exit 0 means the requested checks passed. The `review` field
+records outstanding concerns. Neither record authorizes generation.
+The comparison runs offline and covers weights only. Keep using a
+separately trusted manifest digest for templates and other layers.
+
+- **distilled-q4** matched the installed [GGUF](https://huggingface.co/Ma7ee7/Qwen3.8_4B_Distilled_GGUF/blob/1b99506d542df44e83b1d788d7d81fc6f2e9c9ee/qwen3-4b-thinking-2507.Q4_K_M.gguf).
+  The [publisher card](https://huggingface.co/Ma7ee7/Qwen3.8_4B_Distilled_GGUF/blob/1b99506d542df44e83b1d788d7d81fc6f2e9c9ee/README.md)
+  lists Apache 2.0. The [source model](https://huggingface.co/Ma7ee7/Qwen3.8_4B_Distilled/blob/f33da883e0dadd9a4026556274e87489cd544d77/README.md)
+  traces back to an [Apache-licensed student](https://huggingface.co/Qwen/Qwen3-4B-Thinking-2507/blob/768f209d9ea81521153ed38c47d515654e938aea/LICENSE).
+  The [distillation dataset](https://huggingface.co/datasets/r0b0tlab/qwen3.8-max-distillation-50k/blob/ab9f8b289423c249fc0054507f045a12efb54b1b/README.md)
+  flags mixed terms, including noncommercial sources, attribution and
+  teacher output restrictions. Review how those terms affect the intended
+  use before proceeding. Applicability to the weights remains unresolved.
+- **qwen25-q4** identifies a smaller [official Qwen release](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf)
+  of 1,117,320,736 bytes with a [published license](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE).
+  Only public metadata and documentation were reviewed. Suitability,
+  local compatibility and guardrail performance remain untested.
+
 ## Offline extractive trials
 
 Run `python -m scripts.verify_rag` to exercise all six paths on one

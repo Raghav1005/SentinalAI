@@ -1,5 +1,16 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Offline publisher comparison
+
+Verified origin/develop at 15b3d654092c5ecc8b03b60ec508dac0faec3d08.
+The installed GGUF matched the pinned publisher digest and size.
+Dataset terms remain unresolved. Recorded a smaller upstream alternative
+for evaluation only. No weights downloaded or prompts sent.
+
+525 tests, 18 subtests and 60 development cases passed. Guardrail
+qualification, live accounting and independently reviewed evaluation
+remain partial. See [publisher records](docs/phase-4-investigations.md#publisher-records).
+
 ## Phase 4 - Model file integrity and runtime metadata
 
 Verified origin/develop at 2ebd63c6c5df89cdc5bc72654685365a2607b04a.

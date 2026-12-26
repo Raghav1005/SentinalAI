@@ -1,6 +1,7 @@
 """Read-only check of a local Ollama manifest and all referenced GGUF artifacts."""
 import argparse
 import asyncio
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,6 +14,33 @@ from app.llm_gateway.ollama import OllamaProvider
 MANIFEST = "application/vnd.docker.distribution.manifest.v2+json"
 CONFIG = "application/vnd.docker.container.image.v1+json"
 LAYER = "application/vnd.ollama.image."
+
+
+@dataclass(frozen=True)
+class Source:
+    repository: str
+    revision: str
+    filename: str
+    size: int
+    sha256: str
+    review: str
+
+
+# Public LFS records. These identify files only and grant no provider access.
+SOURCES = {
+    "distilled-q4": Source(
+        "Ma7ee7/Qwen3.8_4B_Distilled_GGUF", "1b99506d542df44e83b1d788d7d81fc6f2e9c9ee",
+        "qwen3-4b-thinking-2507.Q4_K_M.gguf", 2497280320,
+        "c8583db9d350e8ac0ab874dc5e032be8c2bf4834151241a22fa91d2cb96996eb",
+        "dataset_terms_unresolved",
+    ),
+    "qwen25-q4": Source(
+        "Qwen/Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9",
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1117320736,
+        "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        "unqualified_candidate",
+    ),
+}
 
 
 def require(ok):
@@ -56,7 +84,7 @@ def parse(raw):
     return value
 
 
-def verify(root, provider):
+def verify(root, provider, *, source=None):
     name, tag = provider.model.split(":")
     parts = name.split("/")
     if len(parts) == 1:
@@ -91,11 +119,17 @@ def verify(root, provider):
         elif weights:
             require(model_bytes == 0)
             model_bytes = entry["size"]
+            if source is not None:
+                require(model_bytes == source.size and pin[7:] == source.sha256)
         elif kind == LAYER + "license":
             licenses += 1
     require(model_bytes > 0)
-    return dict(manifest=provider.digest, checked_blobs=len(layers)+1, model_bytes=model_bytes,
+    result = dict(manifest=provider.digest, checked_blobs=len(layers)+1, model_bytes=model_bytes,
                 license_layers=licenses, runtime_checked=False, generation=False)
+    if source is not None:
+        result.update(source_match=True, repository=source.repository, revision=source.revision,
+                      filename=source.filename, model_sha256=source.sha256, review=source.review)
+    return result
 
 
 def main(argv=None):
@@ -104,15 +138,16 @@ def main(argv=None):
     parser.add_argument("--expect", required=True)
     parser.add_argument("--root", type=Path, default=Path.home()/".ollama"/"models")
     parser.add_argument("--runtime", action="store_true", help="Check metadata on the running loopback service")
+    parser.add_argument("--source", choices=SOURCES, help="Compare weights with an offline publisher record")
     args = parser.parse_args(argv)
     try:
         provider = OllamaProvider(args.model, args.expect)
-        result = verify(args.root, provider)
+        result = verify(args.root, provider, source=SOURCES.get(args.source))
         if args.runtime:
             result.update(asyncio.run(provider.verify_runtime()))
             result["runtime_checked"] = True
     except Exception:
-        print("REVIEW local artifact or runtime verification failed", file=sys.stderr)
+        print("REVIEW local artifact, publisher record or runtime verification failed", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True))
     return 0

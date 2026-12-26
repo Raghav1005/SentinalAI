@@ -78,3 +78,31 @@ def test_cli_metadata_only(tmp_path, monkeypatch, capsys):
     assert check.main([provider.model, "--expect", provider.digest, "--root", str(tmp_path), "--runtime"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["runtime_checked"] and not result["generation"] and result["context_tokens"] == 4096
+
+
+@pytest.mark.parametrize("name", check.SOURCES)
+def test_source_match_reports_pending_review(tmp_path, monkeypatch, capsys, name):
+    from dataclasses import replace
+
+    provider = fixture(tmp_path)
+    source = replace(check.SOURCES[name], size=8, sha256=sha256(b"GGUFdata").hexdigest())
+    monkeypatch.setitem(check.SOURCES, name, source)
+    args = [provider.model, "--expect", provider.digest, "--root", str(tmp_path), "--source", name]
+    assert check.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["source_match"] and result["revision"] == source.revision
+    assert result["review"] == source.review and not result["generation"]
+
+
+@pytest.mark.parametrize("size,weights", [(8, b"GGUFfake"), (9, b"GGUFdata")])
+def test_valid_manifest_wrong_source_stops_before_runtime(tmp_path, monkeypatch, capsys, size, weights):
+    from dataclasses import replace
+
+    provider = fixture(tmp_path)
+    name = "distilled-q4"
+    source = replace(check.SOURCES[name], size=size, sha256=sha256(weights).hexdigest())
+    monkeypatch.setitem(check.SOURCES, name, source)
+    monkeypatch.setattr(OllamaProvider, "verify_runtime", lambda _: pytest.fail("Unexpected HTTP"))
+    args = [provider.model, "--expect", provider.digest, "--root", str(tmp_path), "--source", name]
+    assert check.main(args + ["--runtime"]) == 1
+    assert not capsys.readouterr().out

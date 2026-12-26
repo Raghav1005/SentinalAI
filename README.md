@@ -422,6 +422,9 @@ contract in memory with a disposable PostgreSQL ledger.
 Use the [local model integrity check](docs/phase-4-investigations.md#local-model-integrity-check)
 to verify an existing candidate without dispatching a prompt.
 
+The optional [publisher comparison](docs/phase-4-investigations.md#publisher-records)
+checks weight identity offline and reports pending review.
+
 The [independent review workflow](docs/phase-4-investigations.md#independent-review-packets)
 prepares separate reviewer files, validates returned labels and tracks disputes.
 

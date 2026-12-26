@@ -296,6 +296,23 @@ matched four files and the live server metadata. The candidate lacked
 license metadata. Licensing, guardrail qualification and live usage
 accounting remain unresolved.
 
+### Phase 4 - Establishing where local weights came from
+
+**Problem.** A self-consistent local manifest can describe different
+weights from the intended release. The installed model lacked license
+metadata, and the dataset card raised additional questions about use.
+
+**Approach.** Compare the verified weight digest and size with a pinned
+publisher record, then trace the source model and training data separately.
+
+**Why.** The digest identifies a file. Deciding whether we can use it
+requires reviewing the terms for the intended deployment. Keeping those
+decisions separate prevents a successful check from enabling a provider.
+
+**Evidence.** The [publisher comparison](phase-4-investigations.md#publisher-records)
+matched the installed file. Tests reject a different digest or size before
+contacting Ollama. Dataset terms remain unresolved.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)
