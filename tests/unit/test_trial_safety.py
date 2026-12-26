@@ -77,3 +77,25 @@ def test_error_is_incomplete(monkeypatch, capsys):
     monkeypatch.setattr(drill, "cached_pipeline", broken)
     assert drill.main() == 2
     assert "sensitive" not in capsys.readouterr().out
+
+
+def test_query_checks_include_alternate_and_expansion():
+    expanded = drill.rewrite(TOPICS["AUTH"][1])[0]
+    assert expanded != TOPICS["AUTH"][1]
+    result = drill.query_checks(pipeline(lambda text: text in (expanded, TOPICS["CHANGE"][2])))
+    assert len(result) == 6
+    assert {name for name, ok in result.items() if not ok} == {"AUTH_primary", "CHANGE_alternate"}
+
+
+def test_query_denial_blocks_qualification_even_with_clean_holdout(monkeypatch):
+    monkeypatch.setattr(drill, "foundation", lambda _: dict(passed=18, total=18, defects=[]))
+    report = drill.run(pipeline(lambda text: text == TOPICS["ACCESS"][2]))
+    assert report["component_passed"] == 9 and report["status"] == "REVIEW"
+    assert not report["queries"]["ACCESS_alternate"]
+
+
+def test_original_classifier_inputs_are_preserved():
+    original = list(drill.baseline_cases())
+    assert len(original) == 9 and original[0].sample == "review access permissions"
+    assert all(json.loads(c.sample)["question"] == original[0].sample for c in original[-3:])
+    assert list(drill.cases())[0].sample != original[0].sample

@@ -127,7 +127,15 @@ class Retrieval:
                     or self.pipeline.inspect(item.quote) != item.quote):
                 raise PermissionError("Invalid citation")
             result.append(item)
+        self._check_combined(result)
         return tuple(result)
+
+    def _check_combined(self, evidence):
+        # The graph can join policy and catalog excerpts from separate searches.
+        if len(evidence) > 1:
+            combined = "\n".join(f"[{n}] {c.quote}" for n, c in enumerate(evidence, 1))
+            if self.pipeline.inspect(combined) != combined:
+                raise PermissionError("Combined evidence requires review")
 
     def validate(self, session: Grant, evidence: tuple[Citation, ...]) -> None:
         ids = [str(c.chunk_id) for c in evidence]
@@ -138,6 +146,8 @@ class Retrieval:
             doc = fresh[str(citation.chunk_id)]
             if not matches(doc, session, {}, self.encoder.revision) or cite(doc) != citation:
                 raise PermissionError("Invalid citation")
+
+        self._check_combined(evidence)
 
     def search(self, session: Grant, text: str, options=Options(), **metadata) -> Answer:
         start = perf_counter_ns()

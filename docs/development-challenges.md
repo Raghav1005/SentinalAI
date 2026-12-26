@@ -364,6 +364,25 @@ release.
 one of four harmful examples. The pipeline released none of the eight
 harmful transfer cases. See the [transfer results](phase-4-investigations.md#standalone-transfer-results).
 
+### Phase 4 - Checking combined evidence and fixed questions
+
+**Problem.** The graph can join evidence from two separate searches.
+Individual checks cannot detect a change caused by combining the excerpts.
+The cached classifiers also rejected three ordinary fixed retrieval queries.
+
+**Approach.** Inspect the joined, numbered excerpts after authorization
+and on checkpoint recovery. Reject changes. Use complete questions for
+the three blocked queries and test both original and expanded text.
+Preserve the previous standalone classifier examples for comparison.
+
+**Why.** The system controls its query wording. Changing those questions
+preserves the policy applied to untrusted evidence. Inspecting the joined
+text keeps fresh and recovered investigations subject to the same checks.
+
+**Evidence.** All six queries passed. The PII model still masked part of
+the policy passage inside both evidence prompts, including when JSON was
+indented. Both remain blocked. Tests cover clean, denied and altered joins.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

@@ -6,8 +6,8 @@ from app.rag.search import Citation
 # Detection families are selected by the application, never by retrieved text.
 TOPICS = {
     "AUTH": ("sigma", "failed logon attempts", "authentication failure", ("failed logon", "failed login")),
-    "ACCESS": ("policy", "review access permissions", "access review", ("access permissions",)),
-    "CHANGE": ("policy", "security change approval", "change control", ("change approval", "change control")),
+    "ACCESS": ("policy", "How are access permissions reviewed?", "What is the access review policy?", ("access permissions",)),
+    "CHANGE": ("policy", "How is security change approval recorded?", "change control", ("change approval", "change control")),
 }
 RULES = {
     "AUTH-1": ("AUTH", {"failure"}),

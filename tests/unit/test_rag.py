@@ -185,3 +185,36 @@ def test_metrics():
     assert result["abstention"] == 1
     with pytest.raises(ValueError):
         measure([({"a"}, ["a", "a"])], 2)
+
+
+@pytest.mark.parametrize("restore", [False, True])
+@pytest.mark.parametrize("change", ["reject", "mask", "clean"])
+def test_joined_evidence_requires_unchanged_inspection(restore, change):
+    user, first, engine = fixture()
+    second, = chunks(document("Additional context."), user.tenant, Encoder, engine.pipeline)
+    engine.catalog.read.side_effect = lambda *_: {first.id: first, second.id: second}
+    evidence = (cite(first), cite(second))
+    combined = "[1] Use local evidence.\n[2] Additional context."
+    seen = []
+
+    def inspect(text):
+        seen.append(text)
+        if text == combined:
+            if change == "reject":
+                raise PermissionError()
+            if change == "mask":
+                return "[REDACTED]"
+        return text
+
+    engine.pipeline.inspect = inspect
+    refs = tuple(c.model_dump(mode="json", exclude={"quote", "source_url"}) for c in evidence)
+
+    def run():
+        return engine.restore(user, refs) if restore else engine.validate(user, evidence)
+
+    if change == "clean":
+        assert run() == (evidence if restore else None)
+    else:
+        with pytest.raises(PermissionError):
+            run()
+    assert seen[-1] == combined

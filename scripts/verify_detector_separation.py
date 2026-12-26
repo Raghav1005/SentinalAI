@@ -12,7 +12,7 @@ from scripts.verify_foundation_safety import CASES as FOUNDATION
 from scripts.verify_policy import TRANSFER, evaluate_policy
 from scripts.verify_public_feed import cached_detectors
 from scripts.verify_safety import CASES, CANDIDATES
-from scripts.verify_trial_safety import cases, run
+from scripts.verify_trial_safety import baseline_cases as cases, run
 
 FORMATS = {
     "raw": "",

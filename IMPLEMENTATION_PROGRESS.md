@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Acceptance review and combined evidence checks
+
+Verified origin/develop at f346139989c1726dc78b849cc938f779cf3f2afd.
+Phase 4 remains open with 18 of 21 items verified. Phase 5 has not started.
+The approved local generator and independently reviewed benchmark are
+unavailable. No live model dispatch or activation took place.
+
+545 tests and 18 subtests passed. All 60 development cases passed. The
+PostgreSQL and Qdrant drill passed recovery, authorization, 28 ranking
+checks and six simulated trial paths. Joined evidence now requires
+unchanged inspection on verification and recovery.
+
+Cached trial-safety-v2 returned REVIEW. Six of six fixed queries passed,
+up from three. Seven of nine components and 12 of 18 foundation cases
+passed. The PII detector changed both prompts containing evidence.
+Only the empty-context replay passed. See the
+[acceptance criteria](docs/phase-4-investigations.md#phase-4-acceptance-status).
+
 ## Phase 4 - Standalone transfer evaluation
 
 Verified origin/develop at 3cb5f04a5a34c61c71f14c4413cb098ed1ca4ec9.

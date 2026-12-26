@@ -21,9 +21,9 @@ FIXTURES = {
     "authentication": ("AUTH-1", ["failure"]*5, "sigma", "Failed logon attempts",
                        "failed logon attempts", "authentication failure"),
     "access": ("ACCESS-1", ["denial"]*6, "policy", "Review access permissions.",
-               "review access permissions", "access review"),
+               "How are access permissions reviewed?", "What is the access review policy?"),
     "configuration": ("CHANGE-1", ["control"], "policy", "Verify change approval.",
-                      "security change approval", "change control"),
+                      "How is security change approval recorded?", "change control"),
 }
 ROUTES = ("direct", "refine", "retry", "mapped", "subtechnique", "unlisted", "ambiguous",
           "mismatch", "embedded", "malformed")

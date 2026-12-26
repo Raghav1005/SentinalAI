@@ -426,6 +426,29 @@ dispatching a provider. It emits fixed diagnostic IDs, counts and path
 outcomes. Exit 1 requests review on a miss or a blocked path. Exit 2
 indicates an incomplete run. Exit 0 does not activate a provider.
 
+### Current results for trial-safety-v2
+
+The diagnostic also checks all three families' primary and alternate
+queries before and after rewriting. The cached pipeline accepted all
+six. The original access queries and primary change query had failed.
+The revised trial describes the evidence question and both permitted
+answers. No detector threshold or mandatory check changed.
+
+| Cached checks | Passed | Remaining issue |
+| --- | ---: | --- |
+| Fixed queries | 6/6 | Retrieval relevance still needs independent labels |
+| Foundation | 12/18 | Four blocked masks and two benign failures |
+| Trial components | 7/9 | PII masking changed the policy and graph prompts |
+| Replayed paths | 1/6 | Only the empty-context path passed |
+
+Exit 1 requires review. These are development results from synthetic
+inputs used during wording selection. No provider ran. Verification
+and recovery also check numbered evidence assembled across searches,
+including a policy excerpt joined to a catalog entry. Any alteration
+or denial stops the operation.
+
+### Historical trial-safety-v1 results
+
 The cached models passed 12 of 18 foundation cases and six of nine trial
 components. The injection model blocked the shared question and the empty
 and graph prompts. All six paths stopped at input inspection. The direct
@@ -455,6 +478,10 @@ A separate transfer suite covers eight unsafe samples, eight benign
 messages and two exact masks. It preserves the original suite denominators.
 The unsafe_releases total covers policy, foundation and transfer cases.
 The releases_by_suite field breaks down that total.
+
+The following comparison used v1 trial components. The standalone
+examples retain those v1 inputs. New pipeline replays use v2, so the
+component and path columns below are historical.
 
 | Input format | Injection FP / FN | Toxicity FP / FN | Policy / 39 | Foundation / 18 | Transfer / 18 | Trial components / 9 | Paths / 6 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
