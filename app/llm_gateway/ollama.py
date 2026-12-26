@@ -55,9 +55,12 @@ class OllamaProvider:
         return httpx.AsyncClient(base_url=_ORIGIN, timeout=8, trust_env=False,
                                  follow_redirects=False, headers={"Accept-Encoding": "identity"})
 
-    async def prepare_dispatch(self):
+    async def verify_runtime(self):
         async with self._client() as client:
-            await self._verify(client)
+            return await self._verify(client)
+
+    async def prepare_dispatch(self):
+        await self.verify_runtime()
         return self._generate
 
     async def _verify(self, client):
@@ -73,6 +76,16 @@ class OllamaProvider:
         capabilities = info.get("capabilities")
         if not isinstance(capabilities, list) or "completion" not in capabilities:
             raise ValueError("Local completion unavailable")
+        metadata = info.get("model_info")
+        if not isinstance(metadata, dict):
+            raise ValueError("Missing model metadata")
+        architecture = metadata.get("general.architecture")
+        if not isinstance(architecture, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", architecture):
+            raise ValueError("Missing model architecture")
+        context = metadata.get(architecture + ".context_length")
+        if type(context) is not int or context < _CONTEXT:
+            raise ValueError("Insufficient local context window")
+        return dict(context_tokens=context, license_metadata=bool(metadata.get("general.license")))
 
     async def generate(self, text, max_output):
         dispatch = await self.prepare_dispatch()

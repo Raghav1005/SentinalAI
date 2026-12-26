@@ -251,7 +251,7 @@ A trusted integration must supply an explicit local tag and the separately
 reviewed manifest SHA-256 digest, plus a tenant route with reviewed prices.
 Use SummaryGateway for authorization, inspection and budgeting. Before
 dispatch the adapter checks /api/tags for a single matching name and digest
-and /api/show for completion capability. It rejects cloud names and remote
+and /api/show for completion capability and at least 4,096 context tokens. It rejects cloud names and remote
 metadata. The client uses only 127.0.0.1 port 11434, ignores proxy settings
 and refuses redirects. The adapter never requests a model download.
 
@@ -275,6 +275,39 @@ version, isolate the service from external networks and prevent model
 changes during a run. The local server is a trust boundary. Its own
 metadata cannot attest to its integrity or prevent a tag change between
 verification and generation. See [security limits](../SECURITY.md).
+
+### Local model integrity check
+
+From the project environment, set $ModelTag to an explicit local tag and
+$ManifestDigest to the expected lowercase SHA-256 from a trusted record.
+For a custom model store, pass --root with the directory containing
+manifests and blobs. The default is the current user's .ollama/models.
+
+~~~powershell
+python -m scripts.verify_local_model $ModelTag --expect $ManifestDigest
+python -m scripts.verify_local_model $ModelTag --expect $ManifestDigest --runtime
+~~~
+
+The first command reads files only. It checks the manifest digest,
+configuration, ordered layer references, actual byte counts and each
+file hash. It accepts one GGUF weight file up to 32 GiB and a limited
+set of supporting layers up to 1 MiB each. It rejects unexpected layers
+and links under the trusted root. The GGUF check verifies the file
+signature only. It does not validate tensors or execute model code.
+
+The second command also checks metadata on an already running loopback
+Ollama service. Neither command starts a server, downloads weights,
+registers a route or submits a prompt. Exit 1 means the selected artifact
+or runtime could not be verified. The license fields report whether
+metadata exists. Missing metadata requires separate provenance review.
+
+A local check with Ollama 0.40.25 matched four files and a 2,497,280,320
+byte Qwen3 candidate against the locally observed manifest digest.
+The runtime reported completion support and 262,144 context tokens.
+This tests consistency with the local installation only. No license
+layer or license metadata was present. Independently verify the source,
+license and digest before considering activation. The gateway still
+limits requests to a 4,096-token context.
 
 ## Offline extractive trials
 

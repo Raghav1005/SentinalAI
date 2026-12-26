@@ -41,7 +41,8 @@ class FixtureServer:
             pin = "b" * 64 if self.mode == "changed" else self.digest
             return httpx.Response(200, json={"models": [{"name": self.model, "digest": pin}]})
         if request.url.path == "/api/show":
-            return httpx.Response(200, json={"capabilities": ["completion"]})
+            return httpx.Response(200, json={"capabilities": ["completion"], "model_info": {
+                "general.architecture": "fixture", "fixture.context_length": 4096}})
         require(request.url.path == "/api/generate", "Unexpected local provider operation")
         self.calls += 1
         if self.mode == "timeout":

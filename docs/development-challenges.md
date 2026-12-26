@@ -278,6 +278,24 @@ service. The latter verifies the budget effects in PostgreSQL. A trusted
 isolated runtime, model review and live accounting checks remain open.
 See the [adapter limits](phase-4-investigations.md#local-provider-adapter).
 
+### Installed model files and runtime capabilities needed separate checks
+
+**Problem.** A local tag could match a server entry even if a supporting
+file had changed or the model could not fit the reserved context window.
+
+**Response.** We checked every file against the manifest, then queried
+the running server for the digest, completion capability and context size.
+The gateway now rejects missing or insufficient context before dispatch.
+
+**Why.** File integrity, runtime compatibility and model provenance are
+separate decisions. We can test the first two without sending a prompt.
+A digest obtained from the same installation cannot prove its origin.
+
+**Evidence.** The [local model check](phase-4-investigations.md#local-model-integrity-check)
+matched four files and the live server metadata. The candidate lacked
+license metadata. Licensing, guardrail qualification and live usage
+accounting remain unresolved.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

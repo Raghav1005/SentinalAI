@@ -1,5 +1,18 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Model file integrity and runtime metadata
+
+Verified origin/develop at 2ebd63c6c5df89cdc5bc72654685365a2607b04a.
+scripts.verify_local_model matched four local files against the installed
+manifest. The running Ollama 0.40.25 service reported completion capability
+and 262,144 context tokens. The gateway now rejects models with missing
+or insufficient context. No prompt was dispatched and no route enabled.
+
+521 tests and 18 subtests passed in 14.39 seconds. All 60 development cases
+and the PostgreSQL accounting drill with simulated HTTP passed. No license
+layer or license metadata was found. Source and license review, guardrail
+qualification, live usage accounting and independent evaluation remain open.
+
 ## Phase 4 - Local provider integration and budget preflight
 
 Local develop includes f3e0b70. The last verified remote commit is

@@ -22,7 +22,8 @@ def server(monkeypatch):
     state = SimpleNamespace(
         requests=[], audit=[], limits=Limits(4, Usage(10000, 10000)),
         tags={"models": [{"name": MODEL, "digest": PIN}]},
-        show={"capabilities": ["completion"]},
+        show={"capabilities": ["completion"], "model_info": {
+            "general.architecture": "fixture", "fixture.context_length": 4096}},
         reply=dict(model=MODEL, done=True, done_reason="stop", prompt_eval_count=20, eval_count=8,
                    response=json.dumps(dict(summary="Evidence", uncertainty="extractive"))),
     )
@@ -150,3 +151,12 @@ def test_local_overrun_freezes_budget(server):
     with pytest.raises(PermissionError):
         call(server)
     assert server.limits.frozen and server.limits.total == Usage(277, 534)
+
+
+@pytest.mark.parametrize("context", [None, True, "4096", 4095])
+def test_insufficient_context_cannot_dispatch(server, context):
+    server.show["model_info"]["fixture.context_length"] = context
+    with pytest.raises(PermissionError):
+        call(server)
+    assert len(server.requests) == 2 and not server.usage.calls
+    assert server.limits.total == Usage(0, 0)
