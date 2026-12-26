@@ -400,6 +400,25 @@ serialized inputs consistent, including one-shot iterators.
 models. These correlated development checks cannot establish safety on
 new inputs. Six independent foundation cases still failed.
 
+### Phase 4 - Short fields and ordinary audit messages
+
+**Problem.** The cached pipeline denied four expected masks and two
+benign statements. Context improved some classifications but also hid
+harmful language when used indiscriminately.
+
+**Approach.** Evaluate short labeled fields as metadata, retain raw
+toxicity checks on prose and verify that PII masking leaves added context
+intact. Compare standalone misses with the original detectors separately
+from the combined policy.
+
+**Why.** Passing a pipeline test can hide a classifier regression when a
+different rule happens to deny the same text. The candidate stays offline
+until independently evaluated.
+
+**Evidence.** The [incident field evaluation](phase-4-investigations.md#incident-field-candidate)
+passed all six previous failures. Seven benign cases across the other
+suites and two standalone misses still need review.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

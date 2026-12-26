@@ -4,6 +4,18 @@ Both decisions are pending. Start reviewer recruitment while the model is
 being evaluated. Keep generation disabled until guardrails qualify and
 the model owner permits a scoped test.
 
+## Preparation status
+
+The staged Qwen file, publisher card and license are outside the checkout.
+The 1,117,320,736-byte GGUF passed the pre-import check. No model import,
+activation or approval has occurred. The private corpus contains 60
+families with two tenant variants each, 60 development and 60 sealed
+cases. The custodian has two randomized packets with blank labels, a
+private manifest and a receipt. Review case realism, group assignments,
+near duplicates and parameters before distribution. Any corpus change
+requires fresh packets. The AI-authored scenarios and the guardrail
+development probes are separate from independent human evidence.
+
 ## Local model
 
 1. Ask the person accountable for the deployment to define permitted use,

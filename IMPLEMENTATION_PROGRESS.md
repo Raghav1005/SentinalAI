@@ -1,5 +1,20 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Incident field evaluation and private review preparation
+
+The offline incident candidate passed 18/18 foundation cases, 9/9
+components, 6/6 queries and 6/6 replay paths. The broader evaluation
+returned REVIEW. Policy passed 37/39 and transfer passed 13/18. No
+new standalone misses were observed relative to the raw detectors on
+these samples. Runtime policy is unchanged. 565 tests, 18 subtests and
+all 60 development cases passed.
+
+The official Qwen Q4_K_M candidate matched the pinned publisher hash
+and size before import. It remains unapproved. Prepared a private
+120-case synthetic corpus and two blinded packets outside Git.
+No human labels, independent adjudication or live usage results exist.
+Phase 4 remains open.
+
 ## Phase 4 - Preserve evidence boundaries in extractive trials
 
 Verified origin/develop at f346139 and then 10cb276. The v3 cached

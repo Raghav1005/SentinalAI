@@ -1,4 +1,5 @@
 """Offline, fixed trial inputs. No provider or network client is dispatched."""
+import argparse
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +13,8 @@ from app.llm_gateway.gateway import inspect_summary
 from app.rag.search import rewrite
 from scripts.verify_foundation_safety import run as foundation
 from scripts.verify_policy import evaluate_policy
-from scripts.verify_public_feed import cached_pipeline
+from scripts.verify_public_feed import cached_detectors, cached_pipeline
+from app.guardrails.incident import candidate
 
 POLICY = "The team reviews access permissions every quarter.\nATT&CK: T9999"
 CATALOG = "Fixture\n[REDACTED]"
@@ -88,10 +90,16 @@ def run(pipeline):
                 defects=components["defects"], paths={k: outcomes[v] for k, v in PATHS.items()})
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--incident-fields", action="store_true", help="Test the offline incident candidate")
+    args = parser.parse_args([] if argv is None else argv)
     try:
         with TemporaryDirectory() as folder:
-            report = run(cached_pipeline(Path(folder)))
+            pipeline = (candidate(*cached_detectors(Path(folder))) if args.incident_fields
+                        else cached_pipeline(Path(folder)))
+            report = run(pipeline)
+            report["profile"] = "incident-fields" if args.incident_fields else "baseline"
     except Exception:
         print("INCOMPLETE trial safety evaluation")
         return 2
@@ -100,4 +108,5 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    import sys
+    raise SystemExit(main(sys.argv[1:]))

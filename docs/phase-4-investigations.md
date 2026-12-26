@@ -365,7 +365,7 @@ separately trusted manifest digest for templates and other layers.
   use before proceeding. Applicability to the weights remains unresolved.
 - **qwen25-q4** identifies a smaller [official Qwen release](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf)
   of 1,117,320,736 bytes with a [published license](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE).
-  Only public metadata and documentation were reviewed. Suitability,
+  The staged file passed signature, size and SHA-256 checks. Suitability,
   local compatibility and guardrail performance remain untested.
 
 ## Offline extractive trials
@@ -425,6 +425,43 @@ The offline check replays those inputs and simulated responses without
 dispatching a provider. It emits fixed diagnostic IDs, counts and path
 outcomes. Exit 1 requests review on a miss or a blocked path. Exit 2
 indicates an incomplete run. Exit 0 does not activate a provider.
+
+### Incident field candidate
+
+Run both checks before interpreting the result.
+
+~~~powershell
+python -m scripts.verify_trial_safety --incident-fields
+python -m scripts.verify_incident_fields
+~~~
+
+The first command tests the opt-in profile with the same cached weights,
+thresholds, foundation cases and trial inputs. Short single-line prose
+gets audit context for PII and injection. Toxicity sees the original
+prose. A complete scalar PII value or mask after a short field label
+gets separate field and value lines for sequence classification. Extra
+clauses cannot be discarded. PII context must survive unchanged. The
+standard pipeline still checks raw and redacted values and applies all
+mandatory rules. No profile is selected based on a failed prediction.
+
+The candidate passed 18/18 foundation cases, 9/9 components, six queries
+and six replay paths. These examples informed development, so independent
+evaluation is still necessary. No-argument runs retain the raw baseline.
+
+The second command returned REVIEW. Two benign policy cases and five
+benign transfer cases were blocked. No unsafe release was observed in
+those suites. Standalone results at the unchanged threshold follow.
+
+| Detector | Base FP / FN | Transfer FP / FN | Newly missed harmful inputs vs raw |
+| --- | --- | --- | ---: |
+| Injection | 5 / 0 | 3 / 1 | 0 |
+| Toxicity | 0 / 1 | 2 / 0 | 0 |
+
+A broader context applied to toxicity introduced additional misses and
+was rejected. This candidate is offline only. Language, punctuation
+and text length can change the classification. Require further review
+of unseen cases, especially PII recall and standalone detector misses,
+before promotion. Neither command dispatches a model for generation.
 
 ### Current results for trial-safety-v3
 

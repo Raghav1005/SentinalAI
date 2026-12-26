@@ -395,8 +395,8 @@ See [event processing](docs/phase-3-verification.md) for the API and limits.
 
 [Phase 4 acceptance](docs/phase-4-investigations.md#phase-4-acceptance-status)
 remains open. The [cached safety checks](docs/phase-4-investigations.md#current-results-for-trial-safety-v3)
-pass all six retrieval queries and replay paths. Six foundation cases
-still fail. Keep generation disabled. See the [model approval and
+pass all six retrieval queries and replay paths. The [offline incident candidate](docs/phase-4-investigations.md#incident-field-candidate)
+passes all 18 foundation cases. Broader classifier checks still require review. Keep generation disabled. See the [model approval and
 independent review guide](docs/phase-4-approval.md).
 
 See the [acceptance checklist](docs/phase-4-investigations.md#phase-4-acceptance-status)
