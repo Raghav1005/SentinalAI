@@ -188,6 +188,34 @@ generate adjudicated observations or rank configurations. Live generation
 remains disabled. Independent labels and repeated runs with a reviewed
 model and working guardrails are still required for quality claims.
 
+## Trial safety check
+
+Run `python -m scripts.verify_trial_safety` after preparing the local
+guardrail cache. The command uses the pinned CPU models without network
+downloads. It runs the unchanged foundation holdout and nine independent
+checks of the synthetic access question, two passages, abstention text,
+two response statuses and three assembled prompts. The six configurations
+share three prompt shapes for this fixture. Their results are correlated.
+
+The trial runner inspects the question and each passage before JSON
+encoding, then inspects the complete serialized prompt. Any change blocks
+dispatch. The gateway decodes structured responses before inspection.
+An extractive response must survive inspection unchanged so normalization
+or masking cannot manufacture a quotation. Other summary responses retain
+the existing masking policy.
+
+The offline check replays those inputs and simulated responses without
+dispatching a provider. It emits fixed diagnostic IDs, counts and path
+outcomes. Exit 1 requests review on a miss or a blocked path. Exit 2
+indicates an incomplete run. Exit 0 does not activate a provider.
+
+The cached models passed 12 of 18 foundation cases and six of nine trial
+components. The injection model blocked the shared question and the empty
+and graph prompts. All six paths stopped at input inspection. The direct
+retrieval prompt passed as a whole even though the standalone question
+failed. Keep the field checks enabled. The real-model result is separate
+from the successful simulated integration drill.
+
 ## Six-arm comparison
 
 Run the scorer inside the custodian's offline environment after collecting

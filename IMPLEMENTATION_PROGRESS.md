@@ -1,5 +1,20 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Trial safety and extractive integrity
+
+Verified origin/develop at c781f0e852d96b41b2a2070c778ad31699218dae.
+The trial runner inspects fields before serialization. The gateway denies
+extractive responses altered by inspection. scripts.verify_trial_safety
+reported REVIEW with the cached CPU models. Foundation passed 12/18 and
+trial components passed 6/9. The injection detector denied the shared
+question and two assembled prompts. All six paths stopped before dispatch.
+See docs/phase-4-investigations.md for the fixture and limitations.
+
+438 tests and 13 subtests passed in 25.21 seconds. The 60 development
+cases and the RAG drill with simulated generation and guardrails passed.
+Live generation remains disabled. Guardrail validation, independent sealed
+evaluation, production recovery and final acceptance remain open.
+
 ## Phase 4 - Offline extractive trial execution
 
 Verified origin/develop at 74dc03458a10faea7089f424d6f1014b2b726b13.

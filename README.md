@@ -186,6 +186,12 @@ The holdout covers exact masking, harmful input denial and benign acceptance.
 Any miss or incomplete evaluation exits nonzero. The current candidates
 overblock inputs and remain excluded from live generation.
 
+Run `python -m scripts.verify_trial_safety` for the offline
+[trial safety check](docs/phase-4-investigations.md#trial-safety-check).
+It exercises the cached detectors on the holdout and extractive trial
+inputs without sending anything to a provider. The current result is
+REVIEW. Live generation remains disabled.
+
 Use `python -m scripts.verify_policy --download --cache` to compare the original
 classifier against three experimental context formats. All four run
 on the same 39 cases plus 12 standalone injection and jailbreak probes.

@@ -30,8 +30,12 @@ def inspect_summary(text, pipeline):
         raise ValueError("Invalid envelope")
     # Decode before inspection so JSON escapes cannot hide sensitive fields.
     parsed = Summary.model_validate(json.loads(text, object_pairs_hook=_unique_fields))
-    return Summary(summary=pipeline.inspect(parsed.summary),
-                   uncertainty=pipeline.inspect(parsed.uncertainty))
+    inspected = Summary(summary=pipeline.inspect(parsed.summary),
+                        uncertainty=pipeline.inspect(parsed.uncertainty))
+    # Masking or normalization must never manufacture an exact evidence match.
+    if inspected.uncertainty == "extractive" and inspected != parsed:
+        raise PermissionError("Extractive output changed during inspection")
+    return inspected
 
 
 @dataclass(frozen=True, repr=False)
