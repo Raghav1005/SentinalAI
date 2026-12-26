@@ -650,34 +650,47 @@ Keep application generation disabled pending independent qualification.
 
 ## Unlabeled evaluation
 
-For an authorized machine run use the private review-v2 corpus, the corpus
-digest from its trusted receipt, a new private output directory outside Git
-and the pinned local guardrail and retrieval model caches.
+Use the private review-v2 corpus, its trusted receipt digest, a new private
+output directory outside Git and pinned local guardrail and retrieval caches.
+The optional middle command requires the pinned local Qwen model in Ollama
+and Docker for a disposable PostgreSQL ledger. Run it only on synthetic cases.
 
 ```powershell
-python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v1" --expect $CorpusDigest
-python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v1"
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v2" --expect $CorpusDigest
+python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v2" --expect $CorpusDigest
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v2"
 ```
 
-The first command writes machine-observations.json and summary.json. The second
-checks corpus and observation digests and creates evaluation-report.md without
-further inference. Keep these files away from blinded reviewers. The sealed
-split has been exercised by this diagnostic. Keep its outputs out of tuning.
+The first command writes machine-observations.json and summary.json. Generation
+adds qwen-generation.json. The last command checks digests and totals and creates
+evaluation-report.md without inference. Keep these files away from reviewers.
+Both splits have been machine-exercised. Do not tune on sealed results.
 
-The adapter tests current same-tenant evidence under a fixed analyst role and
-rechecks eligibility after withdrawing every chunk. This checks the local
-filter, not deployed authorization. It screens a query composed from the asset,
-event kinds and operator note, plus each eligible chunk. A guardrail block or
-rewrite excludes that input. It scores remaining pairs independently with
-sparse overlap, normalized MiniLM vectors and the MS MARCO cross-encoder.
-Unique maxima must meet the existing Options thresholds. These are standalone
-retrieval probes, without Qwen generation or the full investigation graph.
+The adapter checks current same-tenant evidence for an analyst and repeats
+the check after withdrawing every chunk. This tests the local filter only.
+Guardrails screen the asset, event kinds and operator note as a combined query
+and each eligible passage separately. A blocked or changed input is excluded.
+The adapter compares sparse overlap, normalized MiniLM vectors and MS MARCO
+cross-encoder logits. The original absolute cutoff remains a measured baseline.
 
-Across the two splits 33 queries and 28 eligible chunks were blocked or changed.
-The remaining 87 queries yielded 243 scored pairs. The reranker selected nothing
-at its default threshold. Check score distributions and ties on development
-data before proposing changes. Coverage and agreement cannot establish relevance,
-false refusals or accuracy. Both human ballots and adjudication remain pending.
+All 43 scored development queries had negative top logits (roughly -10.55
+to -1.71). For this experiment a unique winner below zero needs at least
+two eligible screened candidates, a lead of at least 1.0 logit and dense
+similarity of at least 0.25. The lead rejects near ties and dense similarity
+adds a separate relevance check. These are heuristic cutoffs frozen before
+the rerun. Production search is unchanged. The reranker proposed 19 of 43
+scored development cases and 32 of 44 scored sealed cases.
+
+Qwen receives one proposed passage and the event query after fresh field and
+serialized prompt inspection. Its schema permits the passage or abstention.
+The runner checks exact text and uncertainty, records only outcome codes and
+usage by opaque case ID and reconciles each tenant and split against a separate
+synthetic budget. Test rates are 1,000 and 10,000 micro-USD per million input
+and output tokens respectively, rounded up per request. Stop on unconfirmed
+usage. No generated text enters the investigation graph or reviewer packets.
+
+Independent labels and adjudication are pending. Selection, exact extraction
+and agreement cannot establish accuracy. The six-arm evaluation remains open.
 
 ## Six-arm comparison
 

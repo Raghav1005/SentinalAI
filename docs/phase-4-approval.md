@@ -1,8 +1,11 @@
 # Phase 4 approval and independent review
 
 The owner requested a scoped synthetic test. Broader deployment and
-independent human review remain pending. The live drill registers a
-temporary route for one disposable tenant only.
+independent human review remain pending. The four-case live drill uses a single disposable tenant. The
+[unlabeled benchmark](phase-4-investigations.md#unlabeled-evaluation) uses
+separate temporary grants and budgets per synthetic tenant and split.
+Both splits have now been exercised by machines. Withhold machine outputs
+from reviewers and disclose this exposure when reporting final results.
 
 ## Preparation status
 

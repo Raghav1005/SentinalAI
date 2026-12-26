@@ -17,7 +17,8 @@ from app.rag.models import MiniLM, MODELS
 from app.rag.search import Options
 from scripts.verify_public_feed import cached_detectors
 
-VERSION = "unlabeled-evidence-v1"
+VERSION = "unlabeled-evidence-v2"
+MIN_LEAD = 1.0
 
 
 def access(case, scope, revision):
@@ -59,6 +60,17 @@ def winner(scores, minimum):
     return best[0] if len(best) == 1 else None
 
 
+def rerank(scores, dense, options):
+    # Raw MS MARCO logits rank passages. A relative lead alone cannot establish relevance.
+    absolute = winner(scores, options.rank_min)
+    if absolute is not None or len(scores) < 2:
+        return absolute
+    first, second = sorted(scores, key=scores.get, reverse=True)[:2]
+    if scores[first] - scores[second] >= MIN_LEAD and dense[first] >= options.dense_min:
+        return first
+    return None
+
+
 def evaluate_case(case, encoder, inspect):
     data = case["input"]
     chunks, scope = data["chunks"], data["context"]["scope"]
@@ -86,6 +98,8 @@ def evaluate_case(case, encoder, inspect):
     options = Options()
     choices = {k: winner(v, threshold) for (k, v), threshold in zip(
         scores.items(), (options.sparse_min, options.dense_min, options.rank_min), strict=True)}
+    counts["absolute_selected"] = int(choices["reranked"] is not None)
+    choices["reranked"] = rerank(scores["reranked"], scores["dense"], options)
     check(all(v is None or v in expected for v in choices.values()), "unauthorized_selection")
     top = choices["reranked"]
     counts.update(scored=1, pairs=len(safe), **{k: int(v is not None) for k, v in choices.items()})
@@ -121,7 +135,7 @@ def evaluate(corpus, expected, encoder, pipeline):
         inspected.cache_clear()
         splits[split] = dict(totals=totals, groups=groups)
     return dict(version=VERSION, corpus=expected, human_review="pending", cases=len(rows),
-                models={m[0]: m[1] for m in MODELS}, splits=splits), rows
+                minimum_lead=MIN_LEAD, thresholds=vars(Options()), models={m[0]: m[1] for m in MODELS}, splits=splits), rows
 
 
 def main():

@@ -32,18 +32,43 @@ def consistency(cases, rows):
     return totals
 
 
-def report(corpus, summary, observations):
+def generation_totals(cases, rows, generated):
+    totals = Counter()
+    for key in cases:
+        result = generated[key]
+        proposed = rows[key].get("choices", {}).get("reranked") is not None
+        outcome = result["outcome"]
+        check(proposed == (outcome != "no_proposal"), "proposal")
+        totals[outcome] += 1
+        if outcome in ("no_proposal", "prompt_blocked"):
+            check(set(result) == {"outcome"}, "unexpected_usage")
+            continue
+        check(outcome in ("abstained", "quoted", "unsupported", "gateway_denied"), "outcome")
+        i, o = result["inputs"], result["outputs"]
+        check(type(i) is type(o) is int and i > 0 and o > 0 and
+              result["test_micro_usd"] == (i + 10*o + 999)//1000, "cost")
+        totals.update(calls=1, inputs=i, outputs=o, test_micro_usd=result["test_micro_usd"])
+    return totals
+
+
+def report(corpus, summary, observations, generation=None):
     fingerprint = prepare(corpus)["corpus"]
     rows = observations["rows"]
     check(summary["corpus"] == observations["corpus"] == fingerprint and
           summary["version"] == observations["version"] == VERSION and
           summary["observations_sha256"] == digest(rows) and
           rows.keys() == corpus["cases"].keys(), "binding")
+    if generation is not None:
+        from scripts.verify_qwen_live import PIN
+        check(generation["version"] == VERSION and generation["model"] == PIN and
+              generation["corpus"] == fingerprint and generation["ledger_reconciled"] is True and
+              generation["observations_sha256"] == digest(rows) and generation["rows"].keys() == rows.keys(),
+              "generation_binding")
     lines = ["# Phase 4 machine evaluation", "", "Independent human review is pending. "
-             "These are retrieval diagnostics, not accuracy or release metrics.", "",
+             "Coverage and exact quotes do not establish relevance or accuracy.", "",
              "A pair consists of two tenant variants of one scenario. Same and different compare "
              "selected text exactly. One and neither count variants with a selection. "
-             "No selection can mean filtering, a tie or a score below threshold.", ""]
+             "The fallback requires two candidates, a lead of at least one logit and dense similarity of at least 0.25.", ""]
     overall = Counter()
     for split in (*SPLITS, "combined"):
         cases = {k: c for k, c in corpus["cases"].items() if split == "combined" or c["split"] == split}
@@ -73,7 +98,17 @@ def report(corpus, summary, observations):
             same = sum(c[a] == c[b] for c in joint)
             detail = f"same chunk in {same} of {len(joint)} joint selections" if joint else "no joint selections"
             lines.append(f"- {a} and {b} had {detail}.")
-        lines.append("")
+        lines.extend(["", f"The original absolute cutoff selected {t['absolute_selected']} passages.", ""])
+        if generation is not None:
+            g = generation_totals(cases, rows, generation["rows"])
+            if split != "combined":
+                check(g == Counter(generation["splits"][split]), "generation_totals")
+            lines.extend([f"Qwen received {g['calls']} requests. {g['no_proposal']} cases had no proposal "
+                          f"and {g['prompt_blocked']} failed prompt screening.", "",
+                          f"- Exact quotes {g['quoted']}, abstentions {g['abstained']}, unsupported "
+                          f"responses {g['unsupported']}, gateway denials {g['gateway_denied']}.",
+                          f"- Reconciled {g['inputs']} input and {g['outputs']} output tokens. "
+                          f"Test cost was {g['test_micro_usd']} micro-USD at synthetic rates.", ""])
     return "\n".join(lines)
 
 
@@ -83,8 +118,10 @@ def main():
     cli.add_argument("output", type=Path)
     args = cli.parse_args()
     try:
+        generated = args.output/"qwen-generation.json"
         content = report(read_json(args.corpus), read_json(args.output/"summary.json"),
-                         read_json(args.output/"machine-observations.json"))
+                         read_json(args.output/"machine-observations.json"),
+                         read_json(generated) if generated.exists() else None)
         with (args.output/"evaluation-report.md").open("x", encoding="utf8") as stream:
             stream.write(content)
         return 0

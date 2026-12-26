@@ -1,5 +1,21 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Relative ranking and live benchmark generation
+
+- Froze a development-only ranking fallback before rerunning both splits.
+  The original cutoff selected zero passages. The fallback proposed 51 of 87
+  scored cases. Guardrails excluded 33 queries. All 120 withdrawal checks passed.
+- Pinned local Qwen abstained on all 19 development proposals and 26 of 32
+  sealed proposals. Six responses quoted authorized evidence exactly. No
+  unsupported outputs or gateway denials occurred. The other 69 cases had
+  no proposal and made no model call.
+- PostgreSQL reconciled 5,643 input and 1,035 output tokens and 51 micro-USD
+  at synthetic rates. No production route or threshold changed.
+- Regression verification passed 617 tests and 18 subtests, plus 60 development
+  investigations. Both reviewer packets remain blank. Investigate high
+  abstention using development controls. Relevance, false refusals and
+  six-arm acceptance await independent labels and adjudication.
+
 ## Phase 4 - Unlabeled retrieval evaluation
 
 - Ran 60 development and 60 sealed cases with local guardrails, lexical retrieval,

@@ -466,6 +466,15 @@ selections on 87 scored queries without guessing which cases should abstain.
 The machine report stays separate from both reviewer packets so independent
 reviewers can make their own decisions.
 
+## Phase 4 - Negative cross-encoder scores
+
+Every top logit was negative on the 43 development queries that passed screening.
+Lowering the global cutoff could accept weak matches even when all passages were
+irrelevant. We kept the original baseline and added a benchmark-only fallback
+that requires a clear lead and independent dense similarity support. The fallback
+can still choose the wrong passage. We record exact extraction and abstention
+separately and reserve relevance judgments for independent reviewers.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)
