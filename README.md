@@ -391,6 +391,9 @@ See [event processing](docs/phase-3-verification.md) for the API and limits.
 
 ## Phase 4 investigations
 
+See the [acceptance checklist](docs/phase-4-investigations.md#phase-4-acceptance-status)
+and [analyst risk explanation](docs/phase-4-investigations.md#analyst-risk-explanation).
+
 Use the Windows dependency lock, prepared retrieval models and Docker
 Desktop described above. Run the following checks sequentially.
 

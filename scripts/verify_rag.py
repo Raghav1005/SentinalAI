@@ -237,6 +237,8 @@ def exercise(factory, actors, clients, root, cid):
     print("PASS interrupted graph recovery, citation reauthorization, cumulative counters and cleanup", flush=True)
     report = Runs(reviews).report(analyst, job)
     require(report["report"]["citations"][0]["chunk_id"] == str(citation.chunk_id), "Draft integrity")
+    require(report["report"]["risk_basis"] == dict(status="current", alert_count=1,
+            current_max=35, rule_peaks={"ACCESS-1": 35}), "Recovered risk basis mismatch")
     candidate, = report["report"]["mitre_techniques"]
     require(candidate["identifier"] == "T9999" and candidate["status"] == "candidate"
             and candidate["mapping_citation"] == str(citation.chunk_id)

@@ -16,7 +16,7 @@ def case():
     service.context.tenant = user.tenant
     service.assigned.return_value = True
     service.detail.return_value = dict(incident_id=str(incident), revision=2, risk=70,
-        status="open", alerts=[dict(rule="AUTH-1", unavailable=0)], alerts_truncated=False)
+        status="open", alerts=[dict(rule="AUTH-1", score=70, unavailable=0)], alerts_truncated=False)
     service.timeline.return_value = [dict(event_id=str(uuid4()), fingerprint="a"*64,
         event_type="failure", message="private", source_ip="192.0.2.1")]
     return service, user, incident, 2
@@ -154,3 +154,48 @@ def test_approved_reset_requires_review(case, knowledge):
     result = preview(*case, engine=knowledge)
     assert result["review"] == "escalate" and not result["report"]["citations"]
     assert "possible_authorized_reset" in result["gaps"]
+
+
+def test_report_explains_peak_without_adding_duplicates(case):
+    detail = case[0].detail.return_value
+    detail["alerts"] = [dict(rule=rule, score=score, unavailable=0, private="sensitive")
+                        for rule, score in (("AUTH-1", 35), ("AUTH-2", 70), ("AUTH-1", 45))]
+    report = preview(*case)["report"]
+    assert report["risk_basis"] == dict(status="current", alert_count=3, current_max=70,
+                                        rule_peaks={"AUTH-1": 45, "AUTH-2": 70})
+    assert "sensitive" not in str(report)
+    assert report["severity"] == "high" and report["risk_score"] == 70
+    assert case[0].detail.call_count == 2
+
+
+def test_historical_peak_preserves_incident_severity(case):
+    case[0].detail.return_value["alerts"][0]["score"] = 35
+    report = preview(*case)["report"]
+    assert report["risk_basis"]["status"] == "historical"
+    assert report["risk_basis"]["current_max"] == 35
+    assert report["severity"] == "high" and report["risk_score"] == 70
+
+
+@pytest.mark.parametrize("score", [True, None, -1, 71, "70"])
+def test_invalid_or_inconsistent_alert_score_denied(case, score):
+    case[0].detail.return_value["alerts"][0]["score"] = score
+    with pytest.raises(Stale):
+        preview(*case)
+
+
+@pytest.mark.parametrize("change", [dict(risk=71), dict(alerts=[dict(rule="AUTH-2", score=70, unavailable=0)])])
+def test_final_verification_rejects_changed_risk_or_rules(case, change):
+    detail = case[0].detail.return_value
+    case[0].detail.side_effect = [detail, dict(detail, **change)]
+    with pytest.raises(Stale):
+        preview(*case)
+
+
+@pytest.mark.parametrize("change", [dict(alerts=[]), dict(alerts_truncated=True)])
+def test_final_incomplete_snapshot_clears_evidence(case, change):
+    detail = case[0].detail.return_value
+    case[0].detail.side_effect = [detail, dict(detail, **change)]
+    report = preview(*case)["report"]
+    assert report["risk_basis"] == dict(status="incomplete", alert_count=None, current_max=None, rule_peaks={})
+    assert report["review_status"] == "escalate"
+    assert not report["supporting_evidence"] and not report["observed_facts"]

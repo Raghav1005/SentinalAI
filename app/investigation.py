@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
 
-from app.events.detect import severity
+from app.events.detect import RISK, SHADOW, severity
 from app.events.service import Events, Stale, Conflict, history
 from app.operations import measure_usage
 from app.policy import Grant, authorize
@@ -25,6 +25,7 @@ class State(TypedDict, total=False):
     revision: int
     risk: int
     severity: str
+    risk_basis: dict
     rules: tuple[str, ...]
     references: tuple[tuple[UUID, str], ...]
     counts: dict[str, int]
@@ -39,6 +40,24 @@ class State(TypedDict, total=False):
     metrics: dict[str, float]
     report: dict
     actions: tuple[dict, ...]
+
+
+def risk_basis(detail, risk):
+    """Compare the retained incident peak with currently verifiable alert peaks."""
+    if type(risk) is not int or not 0 <= risk <= 100 or detail["risk"] != risk:
+        raise Stale()
+    alerts = detail["alerts"]
+    if detail["alerts_truncated"] or not alerts or any(a["unavailable"] for a in alerts):
+        return dict(status="incomplete", alert_count=None, current_max=None, rule_peaks={})
+    peaks = {}
+    for alert in alerts:
+        rule, score = alert["rule"], alert.get("score")
+        if rule not in RISK or rule in SHADOW or type(score) is not int or not 0 <= score <= risk:
+            raise Stale()
+        peaks[rule] = max(peaks.get(rule, 0), score)
+    current = max(peaks.values())
+    return dict(status="current" if current == risk else "historical",
+                alert_count=len(alerts), current_max=current, rule_peaks=peaks)
 
 
 def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, engine: Retrieval | None = None,
@@ -199,9 +218,14 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
         if not events.assigned(analyst, incident):
             raise PermissionError("Assignment revoked")
         check()
-        if any(a["unavailable"] for a in detail["alerts"]):
-            return dict(gaps=("missing_evidence",), references=(), counts={}, context=(), review="escalate")
-        return dict(context=() if state["gaps"] else context, review="escalate" if state["gaps"] else "pending_review")
+        basis = risk_basis(detail, state["risk"])
+        if basis["status"] == "incomplete":
+            gaps = ("alert_limit",) if detail["alerts_truncated"] else ("missing_evidence",)
+            return dict(gaps=gaps, references=(), counts={}, context=(), review="escalate", risk_basis=basis)
+        if tuple(sorted(basis["rule_peaks"])) != state["rules"]:
+            raise Stale()
+        return dict(context=() if state["gaps"] else context, risk_basis=basis,
+                    review="escalate" if state["gaps"] else "pending_review")
 
     def recommend(state: State):
         return dict(actions=recommendations(state["rules"], state.get("counts", {}), state["context"]))
@@ -213,7 +237,8 @@ def preview(events: Events, analyst: Grant, incident: UUID, revision: int, *, en
                           for c in state.get("context", ()))
         report = dict(incident_id=str(incident), revision=revision, observed_facts=state.get("counts", {}),
                       supporting_evidence=tuple((str(i), h) for i, h in state.get("references", ())), rules=state["rules"],
-                      risk_score=state["risk"], severity=state["severity"], confidence=state["confidence"],
+                      risk_score=state["risk"], risk_basis=state["risk_basis"],
+                      severity=state["severity"], confidence=state["confidence"],
                       caveats=state["contradictions"], citations=citations, review_status=state["review"],
                       limitations=state["gaps"] or ((state.get("limitation"),) if engine is None else ()),
                       mitre_techniques=candidates(state["context"]),

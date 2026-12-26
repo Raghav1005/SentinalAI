@@ -1,5 +1,21 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Analyst risk explanation and acceptance review
+
+Verified origin/develop at 19fa831f993b1584866f74882de69c534910a580.
+New analyst reports distinguish current and historical incident peaks,
+show per-rule maxima and suppress partial evidence when alerts are missing
+or truncated. See docs/phase-4-investigations.md for the report contract,
+digest compatibility and the 21-item acceptance checklist.
+
+466 tests and 18 subtests passed in 30.46 seconds. All 60 development
+cases passed. scripts.verify_rag verified the recovered risk explanation,
+28 paired rankings and all six simulated trial paths. Live generation
+remains disabled. Of 21 Phase 4 checklist items, 18 have local implementation
+evidence. Guardrails, live node usage accounting and agent evaluation
+remain partial. Production recovery and full comparative benchmarking
+remain tracked in Phases 5 and 7 respectively.
+
 ## Phase 4 - Group abuse and transfer evaluation
 
 Verified origin/develop at a3f21e6ae9c1b57455096d4b43951e7693d6b7ba.

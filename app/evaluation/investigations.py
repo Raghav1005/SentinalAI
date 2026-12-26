@@ -75,7 +75,7 @@ def trial(family, mode):
         expired = mode == "expired" or (mode == "lost_evidence" and len(details) == 2)
         return dict(incident_id=str(key), revision=2 if mode == "revision" else 1,
                     status="open", risk=70, alerts_truncated=mode == "truncated",
-                    alerts=[dict(rule=rule, unavailable=int(expired),
+                    alerts=[dict(rule=rule, score=70, unavailable=int(expired),
                                  gaps=["password_reset"] if mode == "reset" else [])])
 
     def assigned(actor, key):

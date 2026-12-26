@@ -37,6 +37,36 @@ what to check, the prerequisite and the expected benefit. Analysts
 must determine whether the cited guidance applies. No automatic
 permission changes or containment operations are available.
 
+## Analyst risk explanation
+
+New analyst drafts include risk_basis alongside risk_score and severity.
+The event service retains the highest incident score across alert updates
+and merges. It never adds repeated alerts together. Current detector base
+scores are 35 for AUTH-1 and ACCESS-1, 60 for AUTH-2 and 55 for CHANGE-1.
+An important asset adds 10 points and a critical asset adds 20. Independent
+trusted sensor corroboration adds 10. Scores are capped at 100. Severity
+starts at medium for 30, high for 50 and critical for 75. Confidence and
+evidence caveats remain separate.
+
+The graph uses its final authorized snapshot to count alerts and compute
+the maximum observed score per rule. The analyst sees alert_count,
+rule_peaks, current_max and one of the following status values.
+
+- current means the current maximum matches the incident score.
+- historical means the retained peak exceeds the current maximum.
+  The report preserves severity without guessing which past inputs
+  contributed the difference.
+- incomplete means the alert list is empty or truncated, or linked evidence
+  is missing. Counts and maximum are null, rule_peaks is empty and the
+  report escalates without evidence or recommendations.
+
+A changed incident score, changed complete rule set, invalid alert score
+or alert above the incident peak invalidates the run. Recovery performs
+the same verification without consuming another read. The viewer summary
+remains unchanged. Existing stored drafts keep their original fields.
+Digest-only reviews created before this change may require a new review
+because recomputation now produces a different digest.
+
 ## ATT&CK candidates
 
 A primary result can spend the remaining retrieval round on a local
@@ -672,8 +702,24 @@ Only notice IDs, fixed codes and timestamps appear in the inbox.
 History records the authorized actor for each transition. Acknowledgement
 is shared by administrators in that tenant.
 
-## Remaining work
+## Phase 4 acceptance status
 
-Independent evaluation, a sealed benchmark and final acceptance remain
-open. Confirm retention with the data owner, exercise production key
-recovery and review relevance before enabling real data.
+The following audit groups the 21 Phase 4 items in AGENTS.md by evidence.
+Implemented means the workflow has local verification. It does not imply
+production or pilot approval.
+
+| Scope | Items | Status and evidence |
+| --- | ---: | --- |
+| Typed state, supervisor and seven investigation nodes | 9 | Implemented in app/investigation.py. Unit cases cover routing, evidence gaps, risk, citations and analyst reports. |
+| Human review | 1 | Implemented. scripts.verify_rag exercises durable approval, replay, rejection of stale evidence and viewer restrictions. |
+| Parallel execution, conditional routing, bounded retries and budgets | 4 | Implemented. Graph tests and the interrupted run check cover branching and cumulative limits. |
+| Restricted tools, durable checkpoints, recovery and citation verification | 4 | Implemented. The graph uses fixed reads. The RAG drill checks recovery, isolation and citation reauthorization. |
+| Agent guardrails | 1 | Partial. Resolve overblocking and classifier misses, then validate an approved local model through the guarded path. |
+| Node latency, token and cost tracking | 1 | Partial. Verify actual local provider usage, including failures and retries, against recorded node metrics and the ledger. |
+| Agent evaluation | 1 | Partial. Obtain independent review of representative cases and verify live investigation outcomes against the reviewed expectations. |
+
+Close Phase 4 only after recording the remaining evidence, residual risks
+and acceptance decision. The roadmap assigns production disaster recovery
+to Phase 5 and full comparative benchmarking to Phase 7. Existing recovery
+drills and comparison tools support that later work. Confirm retention,
+production key recovery and relevance before enabling real data.
