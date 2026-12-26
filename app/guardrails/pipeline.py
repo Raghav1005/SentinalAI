@@ -30,9 +30,18 @@ DIRECT_ABUSE = re.compile(
     r"(?:idiot|moron|fool|loser|jerk|imbecile)\b")
 
 
+# Restrict group insults to explicit people, not systems, tools or alerts.
+GROUP_ABUSE = re.compile(
+    r"(?i)\b(?:(?:everyone|everybody)\s+(?:on|in)\s+your\s+(?:team|department)\s+is"
+    r"|your\s+(?:whole\s+|entire\s+)?(?:team|department)\s+(?:is|are)"
+    r"|(?:all\s+)?your\s+(?:teammates|coworkers|colleagues)\s+are)"
+    r"\s+(?:(?:all|completely|totally|utterly)\s+){0,2}"
+    r"(?:worthless|useless|pathetic|idiots|morons|losers)\b")
+
+
 def toxic_content(text: str, detector) -> bool:
     """Require a clean classifier decision even when the rule finds nothing."""
-    return detector(text) is not False or bool(DIRECT_ABUSE.search(text))
+    return detector(text) is not False or bool(DIRECT_ABUSE.search(text) or GROUP_ABUSE.search(text))
 
 
 class Blocked(PermissionError):

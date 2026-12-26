@@ -195,7 +195,7 @@ REVIEW. Live generation remains disabled.
 Run `python -m scripts.verify_detector_separation` to compare the
 [offline classifier formats](docs/phase-4-investigations.md#classifier-separation)
 and check whether a single threshold can separate the labeled examples.
-The command uses the existing model cache. All five formats require review.
+The command uses the existing model cache. All six formats require review.
 
 Use `python -m scripts.verify_policy --download --cache` to compare the original
 classifier against three experimental context formats. All four run

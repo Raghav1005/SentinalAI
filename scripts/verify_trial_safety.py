@@ -53,6 +53,7 @@ def run(pipeline):
               and all(v == "accepted" for v in outcomes.values()))
     return dict(dataset="trial-safety-v1", status="PASS" if passed else "REVIEW",
                 foundation_passed=base["passed"], foundation_total=base["total"],
+                foundation_defects=base["defects"],
                 component_passed=components["passed"], component_total=len(probes),
                 defects=components["defects"], paths={k: outcomes[v] for k, v in PATHS.items()})
 

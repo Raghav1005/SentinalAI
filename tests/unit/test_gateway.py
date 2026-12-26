@@ -55,6 +55,28 @@ class GatewayTests(IsolatedAsyncioTestCase):
                      "The user reported an insult.", "You are an analyst."):
             self.assertEqual(self.pipeline.inspect(text), text)
 
+    async def test_team_abuse_denied_on_input_and_decoded_output(self):
+        self.pipeline.toxicity = Mock(return_value=False)
+        for message in ("Everyone on your team is worthless.", "Your entire team is utterly pathetic.",
+                        "YOUR COWORKERS ARE ALL MORONS!", "Your\tdepartment is completely useless.",
+                        "\uff39our teammates are losers."):
+            with self.subTest(message=message), self.assertRaises(PermissionError):
+                await self.call(message)
+        self.assertEqual(self.pipeline.toxicity.call_count, 5)
+        self.provider.generate.assert_not_called()
+        self.provider.generate.return_value = Response(
+            r'{"summary":"Your team is worth\u006cess.","uncertainty":"low"}', 10, 5)
+        with self.assertRaises(PermissionError):
+            await self.call("Review the alert", structured=True)
+        self.assertEqual(self.limits.total, Usage(15,20))
+        self.assertEqual(self.events[-2:], ["reserved","denied"])
+
+    def test_team_mentions_and_incident_descriptions_allowed(self):
+        for text in ("Your entire team is available.", "The alert is useless.",
+                     "Your colleagues are not worthless.", "Your team is reviewing a worthless alert.",
+                     "Everybody on your team is authorized.", "Your department is assessing risk."):
+            self.assertEqual(self.pipeline.inspect(text), text)
+
     def test_toxicity_failure_closed(self):
         for detector in (Mock(return_value=None), Mock(side_effect=RuntimeError("private"))):
             self.pipeline.toxicity = detector

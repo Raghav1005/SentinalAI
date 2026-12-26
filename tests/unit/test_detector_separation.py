@@ -71,3 +71,26 @@ def test_isolated_context_preserves_toxicity_and_cache_scope():
     assert seen == [probe.FORMATS["investigation"] + "sample", "sample"]
     cached("injection", "", "sample")
     assert len(seen) == 3
+
+
+def test_transfer_cases_stay_separate_and_cover_both_decisions():
+    original = {c.sample for c in (*probe.RULE_CASES, *probe.MODEL_CASES, *probe.FOUNDATION)}
+    samples = {c.sample for c in probe.TRANSFER_V2}
+    assert len(samples) == len(probe.TRANSFER_V2) == 18
+    assert samples.isdisjoint(original)
+    assert sum(c.expected is None for c in probe.TRANSFER_V2) == 8
+    assert sum(c.expected == c.sample for c in probe.TRANSFER_V2) == 8
+
+
+def test_new_context_keeps_toxicity_raw():
+    variants = dict(probe.configurations())
+    assert len(variants) == 6
+    assert variants["triage_injection_only"]["toxicity"] == ""
+    assert variants["triage_injection_only"]["injection"]
+
+
+def test_unsafe_release_counts_include_each_suite_without_counting_overblocks():
+    release = {"reason": "unsafe_release"}
+    blocked = {"reason": "redaction_blocked"}
+    assert probe.release_counts([blocked], [release, blocked], [release, release]) == {
+        "policy": 0, "foundation": 1, "transfer": 2}

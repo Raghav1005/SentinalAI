@@ -1,5 +1,20 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Group abuse and transfer evaluation
+
+Verified origin/develop at a3f21e6ae9c1b57455096d4b43951e7693d6b7ba.
+Added a supplementary English group abuse check to the shared pipeline.
+The mandatory classifier still runs. Added 18 synthetic transfer cases
+and separate unsafe release counts for policy, foundation and transfer.
+All six offline formats recorded zero unsafe releases on those suites.
+The comparison still exited 1 for review. Standalone classifier misses,
+benign overblocking and redaction failures remain. See
+docs/phase-4-investigations.md for the full results.
+
+455 tests and 18 subtests passed in 21.96 seconds. All 60 development
+cases passed. Live generation remains disabled. Guardrail validation,
+independent evaluation, production recovery and final acceptance remain open.
+
 ## Phase 4 - Classifier comparison
 
 Verified origin/develop at 2d32568a3f8104a083eab9b7858f9ce97583ca61.

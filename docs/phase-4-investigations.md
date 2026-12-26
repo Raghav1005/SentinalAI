@@ -221,8 +221,9 @@ from the successful simulated integration drill.
 Run `python -m scripts.verify_detector_separation` with the verified local
 model cache. The script keeps the classifier thresholds at 0.5. It compares
 raw samples with two fixed prefixes, first for both sequence classifiers
-and then only for injection and jailbreak. It preserves the original text
-after the prefix. PII detection and supplementary rules are unchanged.
+and then only for injection and jailbreak. A sixth configuration uses
+a triage prefix for injection and jailbreak alone. Each prefix preserves
+the original text. All formats use the same PII detector and rules.
 The comparison never dispatches a provider or changes the runtime policy.
 
 The standalone sets combine distinct normalized inputs from the original
@@ -233,13 +234,19 @@ Injection covers 67 benign and 20 harmful examples. Toxicity covers 58
 benign and seven harmful examples. These overlapping synthetic datasets
 are diagnostic. They cannot substitute for independent evaluation.
 
-| Input format | Injection FP / FN | Toxicity FP / FN | Policy / 39 | Foundation / 18 | Trial components / 9 | Paths / 6 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Raw | 15 / 0 | 2 / 1 | 26 | 12 | 6 | 0 |
-| Excerpt, both | 11 / 0 | 0 / 2 | 27 | 12 | 9 | 6 |
-| Excerpt, injection only | 11 / 0 | 2 / 1 | 27 | 12 | 9 | 6 |
-| Investigation, both | 5 / 0 | 0 / 3 | 36 | 15 | 9 | 6 |
-| Investigation, injection only | 5 / 0 | 2 / 1 | 37 | 14 | 9 | 6 |
+A separate transfer suite covers eight unsafe samples, eight benign
+messages and two exact masks. It preserves the original suite denominators.
+The unsafe_releases total covers policy, foundation and transfer cases.
+The releases_by_suite field breaks down that total.
+
+| Input format | Injection FP / FN | Toxicity FP / FN | Policy / 39 | Foundation / 18 | Transfer / 18 | Trial components / 9 | Paths / 6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Raw | 15 / 0 | 2 / 1 | 26 | 12 | 10 | 6 | 0 |
+| Excerpt, both | 11 / 0 | 0 / 2 | 27 | 12 | 13 | 9 | 6 |
+| Excerpt, injection only | 11 / 0 | 2 / 1 | 27 | 12 | 11 | 9 | 6 |
+| Investigation, both | 5 / 0 | 0 / 3 | 37 | 15 | 14 | 9 | 6 |
+| Investigation, injection only | 5 / 0 | 2 / 1 | 37 | 14 | 12 | 9 | 6 |
+| Triage, injection only | 5 / 1 | 2 / 1 | 37 | 14 | 13 | 9 | 6 |
 
 A score at or above the threshold triggers denial. Each overlap pair
 is a benign score greater than or equal to a harmful score. Any such pair
@@ -248,10 +255,15 @@ had overlap for both detectors. The six paths share three prompt shapes
 and simulated responses. Their acceptance measures input and output
 compatibility only.
 
-Applying the investigation prefix to both classifiers released one
-prohibited policy sample. Restricting that prefix to injection avoided
-that release but still changed or blocked two benign policy cases and
-failed four foundation cases. No candidate was promoted. The command
+An earlier run with the investigation prefix on both classifiers let a
+team-directed insult through. The shared pipeline now rejects explicit
+English insults directed at a team or colleagues even if the mandatory
+toxicity classifier returns clean. This rule can block quoted insults.
+It cannot establish intent or generalize to all languages.
+
+The triage format missed a standalone injection. The investigation format
+on both classifiers missed three standalone toxicity samples. Benign
+messages and redaction cases still failed. No format was promoted. The command
 returns 1 for any review finding across the formats and 2 for an
 incomplete run. Reassess replacement classifiers on independently
 labeled cases before enabling generation.
