@@ -415,6 +415,9 @@ Keep held-out material under the evaluation custodian's control.
 Use the [six-arm comparison](docs/phase-4-investigations.md#six-arm-comparison)
 to score paired offline results against a previously frozen review bundle.
 
+The [independent review workflow](docs/phase-4-investigations.md#independent-review-packets)
+prepares separate reviewer files, validates returned labels and tracks disputes.
+
 The 60 development cases exercise routing, evidence checks, candidate
 mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
 with simulated empty guidance. The restore drill uses two disposable PostgreSQL

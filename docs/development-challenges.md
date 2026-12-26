@@ -235,6 +235,27 @@ charged. A fourth timed out and triggered the unconfirmed-usage alert.
 The provider and its prices were simulated. Real provider accounting
 remains open.
 
+### Case names and earlier votes could bias independent reviewers
+
+**Problem.** A case identifier can disclose the expected category. A
+shared spreadsheet can reveal the first reviewer's decision. Manual
+merging can also silently replace an original vote.
+
+**Response.** The offline custodian tool assigns separate random case
+aliases and ordering to each reviewer. It leaves every label blank and
+validates the returned inputs against the original corpus. Disagreements
+require an explicit decision. Finalization checks the original ballots
+again before calculating the freeze digest.
+
+**Why.** The custodian can match results without showing the split or the
+other reviewer's work. Keeping both votes preserves a record of disagreement.
+A person must still check the source text for clues and verify independence.
+
+**Evidence.** The [packet tests](../tests/unit/test_benchmark.py) exercise
+synthetic ballots, altered inputs, unresolved disputes and attempted vote
+changes. See the [custodian instructions](phase-4-investigations.md#independent-review-packets).
+No human review is implied by these tests.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

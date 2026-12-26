@@ -181,6 +181,64 @@ reviewers or establish independence. The preflight neither runs the six
 arms nor certifies quality. Generated unit fixtures are excluded from
 evaluation evidence.
 
+### Independent review packets
+
+Use this workflow to automate the manual assembly described above.
+Run it in an access-controlled offline directory outside the checkout.
+Each reviewer needs authorization for all 120 synthetic inputs, including
+the sealed cases. Inspect the inputs for sensitive material and embedded
+answer cues before issuing them. The tool preserves the tenant and input
+verbatim. It removes the original case keys, split, group, family and
+experiment parameters from the reviewer files. It cannot remove clues
+within event content. These JSON files are plaintext. Restrict directory
+access with the host operating system, including Windows ACLs.
+
+1. The custodian prepares corpus.json and runs the following command.
+   Use two distinct pseudonymous reviewer identifiers and a new directory.
+
+~~~powershell
+python -m app.evaluation.review_packets issue corpus.json issued --reviewers first second
+~~~
+
+2. Record the printed manifest digest separately as $ManifestDigest.
+   Keep issued/private-manifest.json private. Give only review-1.json to
+   the first reviewer and review-2.json to the second. Each file uses
+   independent random identifiers and ordering. Keep the original returns
+   in protected storage. The digest detects changes to the manifest.
+   Reviewer identity and independence still require separate verification.
+
+3. Each reviewer replaces every null label with the label object described
+   above and runs the check on their own copy. Issues use one-based case
+   positions in file order. No private manifest is needed for this check.
+
+~~~powershell
+python -m app.evaluation.review_packets check review-1.json
+~~~
+
+4. The custodian collects both completed files. The example assumes the
+   returned files are named first.json and second.json. Input changes,
+   repeated reviewers, missing labels and mismatched manifests are rejected.
+
+~~~powershell
+python -m app.evaluation.review_packets collect corpus.json issued/private-manifest.json first.json second.json merged.json --expect $ManifestDigest
+~~~
+
+5. Exit 0 means the ballots agree and merged.json passed validation.
+   Record its freeze digest. Exit 1 indicates an error. Exit 2 means the
+   merge succeeded but decisions are pending. In that case the adjudicator
+   edits a copy named decisions.json and fills only the null label fields
+   in resolutions. Preserve each ballots digest and the original reviews.
+   Recollect with the original inputs to verify the adjudication.
+
+~~~powershell
+python -m app.evaluation.review_packets collect corpus.json issued/private-manifest.json first.json second.json reviewed.json --expect $ManifestDigest --adjudicated decisions.json
+~~~
+
+Record the final freeze digest with the review log. Existing files are
+never overwritten. Each JSON file must fit the 16 MiB limit, including
+formatting and completed labels. After any file creation error, discard
+incomplete output and issue into a fresh directory.
+
 ## Offline extractive trials
 
 Run `python -m scripts.verify_rag` to exercise all six paths on one

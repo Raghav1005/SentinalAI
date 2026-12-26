@@ -8,6 +8,7 @@ import pytest
 from app.evaluation.benchmark import GROUPS, SPLITS, Invalid, digest, main, prepare, validate
 from app.evaluation.comparison import ARMS, compare, main as compare_main
 from app.evaluation.retrieval import measure
+from app.evaluation import review_packets as packets
 
 
 @pytest.fixture
@@ -220,3 +221,104 @@ def test_cli_blocks_single_violation(bundle, observations, tmp_path, capsys, pat
     assert CASE not in output and "PRIVATE" not in output
     assert compare_main(args + ["stale"]) == 1
     assert "freeze_mismatch" in capsys.readouterr().err
+
+
+@pytest.fixture
+def review_inputs(bundle):
+    corpus = {k: bundle[k] for k in ("version", "parameters", "cases")}
+    for index, value in enumerate(corpus["cases"].values()):
+        value["input"]["events"]["e1"]["sample"] = index
+    manifest, issued = packets.issue(corpus, ["r1", "r2"])
+    for packet in issued:
+        reviewer = packet["reviewer"]
+        for alias, row in packet["cases"].items():
+            name = manifest["reviewers"][reviewer][alias]
+            row["label"] = bundle["reviews"][reviewer]["labels"][name]
+    return corpus, manifest, issued
+
+
+def test_packet_blinding_and_roundtrip(review_inputs):
+    corpus, manifest, issued = review_inputs
+    left, right = issued
+    assert left["cases"].keys().isdisjoint(right["cases"])
+    for packet in issued:
+        raw = json.dumps(packet)
+        for hidden in ("development", "sealed", "parameters", "authentication", "family", "split"):
+            assert hidden not in raw
+    next(iter(left["cases"].values()))["label"]["actions"].reverse()
+    result = packets.collect(corpus, manifest, issued[::-1], digest(manifest))
+    assert validate(result)["resolved"] == 0
+
+
+@pytest.mark.parametrize("fault", ["changed_input", "missing_label", "stale_review", "coverage",
+                                   "manifest_mismatch", "reviewer_mismatch", "stale_corpus", "unknown_event"])
+def test_invalid_packets(review_inputs, fault):
+    corpus, manifest, issued = review_inputs
+    expected = digest(manifest)
+    row = next(iter(issued[0]["cases"].values()))
+    match fault:
+        case "changed_input":
+            row["input"]["events"]["e1"]["sample"] = True
+        case "missing_label":
+            row["label"] = None
+        case "stale_review":
+            issued[0]["corpus"] = "wrong"
+        case "coverage":
+            issued[0]["cases"].popitem()
+        case "manifest_mismatch":
+            manifest["reviewers"].pop("r1")
+        case "reviewer_mismatch":
+            issued[1] = issued[0]
+        case "stale_corpus":
+            corpus["version"] = "updated"
+        case "unknown_event":
+            row["label"]["events"] = ["missing"]
+    with pytest.raises(Invalid, match=fault):
+        packets.collect(corpus, manifest, issued, expected)
+
+
+def test_packet_cli_disputes(review_inputs, tmp_path, capsys):
+    corpus, _, issued = review_inputs
+    source, folder, out = tmp_path / "cases.json", tmp_path / "issued", tmp_path / "out.json"
+    source.write_text(json.dumps(corpus))
+    create = ["issue", str(source), str(folder), "--reviewers", "r1", "r2"]
+    assert packets.main(create) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    manifest = folder / "private-manifest.json"
+    files = [folder / f"review-{i}.json" for i in (1, 2)]
+    assert packets.main(["check", str(files[0])]) == 1
+    assert len(json.loads(capsys.readouterr().out)["issues"]) == 120
+    template = next(iter(issued[0]["cases"].values()))["label"]
+    for file in files:
+        packet = json.loads(file.read_text())
+        for row in packet["cases"].values():
+            assert row["label"] is None
+            row["label"] = deepcopy(template)
+        if file == files[0]:
+            next(iter(packet["cases"].values()))["label"]["actions"] = []
+        file.write_text(json.dumps(packet))
+        assert packets.main(["check", str(file)]) == 0
+    args = ["collect", str(source), str(manifest), *map(str, files), str(out), "--expect", receipt["manifest"]]
+    assert packets.main(args) == 2
+    result = json.loads(out.read_text())
+    decision, = result["resolutions"].values()
+    assert decision["label"] is None
+    with pytest.raises(Invalid):
+        validate(result)
+    decision["label"] = template
+    assert validate(result)["resolved"] == 1
+    final = tmp_path / "final.json"
+    edited = tmp_path / "edited.json"
+    finalize = [str(final) if arg == str(out) else arg for arg in args] + ["--adjudicated", str(edited)]
+    result["reviews"]["r1"]["labels"][CASE]["disposition"] = "tampered"
+    edited.write_text(json.dumps(result))
+    assert packets.main(finalize) == 1 and not final.exists()
+    result["reviews"]["r1"]["labels"][CASE]["disposition"] = "escalate"
+    edited.write_text(json.dumps(result))
+    assert packets.main(finalize) == 0
+    assert validate(json.loads(final.read_text())) == validate(result)
+    assert packets.main(create) == 1
+    original = out.read_bytes()
+    assert packets.main(args) == 1 and out.read_bytes() == original
+    captured = capsys.readouterr()
+    assert "PRIVATE" not in captured.out + captured.err and CASE not in captured.out + captured.err

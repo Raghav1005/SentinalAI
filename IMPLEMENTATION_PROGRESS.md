@@ -1,5 +1,17 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Independent review packet preparation
+
+Verified origin/develop at 06aa0ffbbd7deed4d8f6583afd7c7844f8d53440.
+app/evaluation/review_packets.py prepares separate randomized packets,
+checks local label completeness, reconciles returned inputs and requires
+explicit resolution of disputed labels. See docs/phase-4-investigations.md
+for handling instructions and docs/development-challenges.md for rationale.
+
+476 tests and 18 subtests passed in 13.60 seconds. All 60 development
+cases passed. Only synthetic ballots were used. Independent human review,
+guardrail qualification and live model usage accounting remain open.
+
 ## Phase 4 - Node usage reconciliation and development history
 
 Verified origin/develop at e6d274483fc91dc8e989c0a6fd4e7ac1beb01158.
