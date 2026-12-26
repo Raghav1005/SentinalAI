@@ -313,6 +313,22 @@ decisions separate prevents a successful check from enabling a provider.
 matched the installed file. Tests reject a different digest or size before
 contacting Ollama. Dataset terms remain unresolved.
 
+### Phase 4 - Accounting for denied responses
+
+**Problem.** A rejected response can consume tokens. Checking only total
+tokens can miss an output overrun, and a missing count leaves cost unknown.
+
+**Approach.** Exercise the gateway through the intelligence node with a
+simulated provider and disposable PostgreSQL. Compare node and ledger
+totals after each failure and check the next dispatch after a freeze.
+
+**Why.** Separate input and output rates expose accounting mistakes that
+equal rates hide. An output overrun within the total reservation tests
+the output cap independently. Unknown usage stays visible for review.
+
+**Evidence.** The drill confirmed 1,028 charged tokens, six micro-USD
+and two unconfirmed calls. The frozen tenant could make no further call.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

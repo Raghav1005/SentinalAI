@@ -809,9 +809,12 @@ local resources outside generative token accounting.
 
 Run `python -m scripts.verify_node_usage` to inject a synthetic search
 adapter into the intelligence node on disposable PostgreSQL. Only this
-fixture calls the gateway from the node. The fixed provider reports 100
-input and 32 output tokens per response. At the fixture rates each
-settlement rounds up to one micro-USD.
+fixture calls the gateway from the node. The simulated provider normally reports
+100 input and 32 output tokens. At 1,000 and 10,000 micro-USD per million
+input and output tokens respectively, each normal call rounds up to one
+micro-USD. The overrun reports 375 input and 257 output tokens, costing
+three micro-USD. It exceeds the output cap by one token while staying
+below the total reservation of 4,096 tokens.
 
 | Checkpoint | Dispatches | Charged tokens | Charged micro-USD | Unconfirmed |
 | --- | ---: | ---: | ---: | ---: |
@@ -820,9 +823,14 @@ settlement rounds up to one micro-USD.
 | Changed model digest before dispatch | 2 | 264 | 2 | 0 |
 | Malformed response on a new job | 3 | 396 | 3 | 0 |
 | Timeout on a new job | 4 | 396 | 3 | 1 |
+| Missing output count | 5 | 396 | 3 | 2 |
+| Output limit exceeded | 6 | 1,028 | 6 | 2 |
+| New job after budget freeze | 6 | 1,028 | 6 | 2 |
 
 These cumulative totals agree because the fixture uses a fresh tenant
-with no other calls. The timeout raises usage_unconfirmed. The drill
+with no other calls. The timeout and missing count raise
+usage_unconfirmed. The overrun raises budget_overrun and budget_frozen.
+The next job fails without another generation request. The drill
 also checks that the other seven nodes receive no calls. Provider output
 and guardrail decisions are simulated. No external provider is contacted.
 

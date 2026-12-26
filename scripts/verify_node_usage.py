@@ -48,8 +48,14 @@ class FixtureServer:
         if self.mode == "timeout":
             raise httpx.ReadTimeout("Synthetic timeout after dispatch")
         body = "{}" if self.mode == "invalid" else '{"summary":"No evidence","uncertainty":"insufficient"}'
-        return httpx.Response(200, json=dict(model=self.model, done=True, done_reason="stop",
-                                            prompt_eval_count=100, eval_count=32, response=body))
+        result = dict(model=self.model, done=True, done_reason="stop",
+                      prompt_eval_count=100, eval_count=32, response=body)
+        if self.mode == "missing":
+            del result["eval_count"]
+        elif self.mode == "overrun":
+            # Exceed the output limit alone, well below the total reservation.
+            result.update(prompt_eval_count=375, eval_count=257)
+        return httpx.Response(200, json=result)
 
 
 def exercise(factory, actors):
@@ -72,7 +78,7 @@ def check_usage(factory, actors, server):
                              analyst=analyst.actor, viewer=viewer.actor)["revision"]
 
     provider = OllamaProvider(server.model, server.digest)
-    routes = {analyst.tenant: Route(provider, Pricing(100, 100))}
+    routes = {analyst.tenant: Route(provider, Pricing(1000, 10000))}
 
     def search(actor, text, **filters):
         def read(conn, current, key):
@@ -93,15 +99,22 @@ def check_usage(factory, actors, server):
         require(lease.run == job and lease.attempt == 1, "Unexpected delivery")
         return lease
 
-    def verify(charged, unknown, failed, reused):
+    def verify(charged, unknown, failed, reused, overruns=0):
         stats = overview(events, admin, 60)
         node, ledger = stats["nodes"]["intelligence"], stats["gateway"]
-        require(server.calls == node["calls"] == charged + unknown, "Dispatch count mismatch")
+        require(server.calls == node["calls"] == charged + unknown + overruns, "Dispatch count mismatch")
         require(node["unconfirmed"] == ledger["unknown"] == unknown and ledger["reserved"] == 0,
                 "Unconfirmed charge mismatch")
-        require(node["input_tokens"] == charged * 100 and node["output_tokens"] == charged * 32
-                and ledger["charged_tokens"] == charged * 132
-                and node["micro_usd"] == ledger["charged_micro_usd"] == charged, "Usage mismatch")
+        # Independent expected totals, including per-call rounding and denied usage.
+        inputs = charged * 100 + overruns * 375
+        outputs = charged * 32 + overruns * 257
+        require(node["input_tokens"] == inputs and node["output_tokens"] == outputs
+                and ledger["charged_tokens"] == inputs + outputs
+                and node["micro_usd"] == ledger["charged_micro_usd"] == charged + 3 * overruns,
+                "Usage mismatch")
+        require(ledger["overruns"] == overruns and ledger["frozen"] is bool(overruns)
+                and ("budget_overrun" in stats["alerts"]) == bool(overruns)
+                and ("budget_frozen" in stats["alerts"]) == bool(overruns), "Budget signal mismatch")
         require(node["failed"] == failed and node["reused"] == reused and node["latency_ms"][0] > 0,
                 "Node outcomes missing")
         require(all(not other["calls"] for name, other in stats["nodes"].items()
@@ -127,14 +140,21 @@ def check_usage(factory, actors, server):
     verify(2, 0, 0, 1)
     print("PASS two charges, recovered intelligence checkpoint and no repeat dispatch")
 
-    for mode, charged, unknown, failed in (("changed", 2, 0, 1), ("invalid", 3, 0, 2),
-                                            ("timeout", 3, 1, 3)):
+    for failed, (mode, charged, unknown, overruns) in enumerate((
+        ("changed", 2, 0, 0),
+        ("invalid", 3, 0, 0),
+        ("timeout", 3, 1, 0),
+        ("missing", 3, 2, 0),
+        ("overrun", 3, 2, 1),
+        ("success", 3, 2, 1),  # A healthy provider must remain unreachable after the freeze.
+    ), start=1):
         server.mode = mode
         lease = start()
         denied(PermissionError, runs.execute, lease)
         require(runs.status(analyst, lease.run)["status"] == "failed", "Gateway denial retried")
-        verify(charged, unknown, failed, 1)
-    print("PASS pin mismatch released, malformed response charged, timeout unconfirmed and administrator alerted")
+        verify(charged, unknown, failed, 1, overruns)
+    print("PASS pin mismatch released, malformed response charged, timeout and missing counts unconfirmed")
+    print("PASS output overrun charged, administrator alerted and subsequent dispatch blocked")
 
 
 def main():

@@ -1,5 +1,15 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Node accounting under incomplete and excessive usage
+
+Verified origin/develop at 6e53b0b0d1f8b4f30b0ad055e98dba8255469175.
+The PostgreSQL drill matched node and ledger totals after missing counts,
+an output overrun and a subsequent denied request. Budget alerts and
+checkpoint reuse passed. Provider and guardrails were simulated.
+
+525 tests, 18 subtests and 60 development cases passed. Guardrail
+qualification, live provider accounting and independent evaluation remain open.
+
 ## Phase 4 - Offline publisher comparison
 
 Verified origin/develop at 15b3d654092c5ecc8b03b60ec508dac0faec3d08.
