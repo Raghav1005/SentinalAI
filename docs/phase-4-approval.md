@@ -16,6 +16,23 @@ near duplicates and parameters before distribution. Any corpus change
 requires fresh packets. The AI-authored scenarios and the guardrail
 development probes are separate from independent human evidence.
 
+## Review handoff for trial-safety-v4
+
+Use review-v2 only. The custodian verified that the 120 case inputs
+match v1 and regenerated the manifest, aliases and packets for the new
+prompt digest. Preserve the v2 receipt separately. Confirm case quality,
+scope, conflicts of interest and the rubric before issuing. Assign two
+independent analysts to label all 120 cases each. Give each person only
+their own ZIP via an authorized private channel. The ZIPs contain the
+guide and a blank ballot. They are not encrypted.
+
+Keep corpus, manifest, both returns, receipt and identity log private.
+Validate both returns and collect against the saved receipt. If collection
+returns 2, give the disputed-only export to a third independent reviewer.
+Recollect against the original ballots and preserve the final freeze digest
+with the signed record. The local Custodian.md includes the commands.
+Do not use development outcomes as labels or mix packet versions.
+
 ## Local model
 
 1. Ask the person accountable for the deployment to define permitted use,

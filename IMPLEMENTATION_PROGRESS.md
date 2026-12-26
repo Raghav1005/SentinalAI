@@ -1,5 +1,17 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Abstention with unrelated evidence
+
+The shared trial prompt now treats unrelated material as insufficient.
+Two live CPU drills passed the same four access cases, including a real
+abstention choice with a supplied distractor. Each run reconciled 389
+input and 96 output tokens, four test micro-USD and one checkpoint reuse.
+609 tests, 18 subtests and 60 development cases passed.
+
+Reissued two private blank packets against the revised prompt as review-v2.
+The 120 original case inputs are unchanged. No reviewer contacted.
+Independent labels, frozen scoring and final acceptance remain pending.
+
 ## Phase 4 - Guarded Qwen qualification and live node accounting
 
 Imported sentinel-qwen25:1.5b-q4km on loopback Ollama. Verified the

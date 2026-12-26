@@ -440,6 +440,22 @@ micro-USD. The model selected an unrelated passage once in four calls.
 The [qualification report](phase-4-investigations.md#live-qwen-qualification)
 records the verifier rejection and remaining limitations.
 
+### Phase 4 - Abstaining when a passage is unrelated
+
+**Problem.** A constraint on exact quotes prevents invented text, but
+Qwen chose an unrelated quote when it was the only passage available.
+
+**Approach.** Specify that unrelated and missing evidence both require
+abstention. Preserve the unrelated quote as an available answer and
+score the raw response separately from the relevance check.
+
+**Why.** Removing the choice or converting a rejected answer into a pass
+would obscure whether the model recognized the mismatch.
+
+**Evidence.** The four-case live result improved from 3/4 to 4/4 on
+two runs. The revised prompt required new review packets. The original
+cases are unchanged and still need independent labels.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

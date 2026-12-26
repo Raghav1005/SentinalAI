@@ -309,29 +309,33 @@ the status to extractive or insufficient. The same choices are available
 for relevant and unrelated passages. With zero passages the summary is
 forced. This does not demonstrate free-form abstention.
 
+The earlier prompt scored 3/4. Qwen quoted a workstation observation
+when asked about access permissions. Trial-safety-v4 explicitly treats
+unrelated passages as missing evidence. Each case receives the same task
+for its topic. The irrelevant passage remains in both the prompt and the
+output choices. The drill scores the original answer before checking it
+against topic terms. A verifier rejection cannot earn an abstention pass.
+
 | Input | Prompt tokens | Output tokens | Result |
 | --- | ---: | ---: | --- |
-| Empty | 62 | 17 | Abstained |
-| Supporting policy | 85 | 32 | Exact quote |
-| Unrelated observation | 71 | 18 | Model selected unrelated text. Verifier rejected it |
-| Unrelated then supporting | 95 | 32 | Selected supporting policy |
+| Empty | 81 | 16 | Abstained |
+| Supporting policy | 104 | 32 | Exact quote |
+| Unrelated observation | 90 | 16 | Abstained despite an available quote |
+| Unrelated then supporting | 114 | 32 | Selected supporting policy |
 
-The final run matched 313 input and 99 output tokens across provider
-responses, node telemetry and the ledger. At illustrative rates of 1,000
-and 10,000 micro-USD per million input and output tokens, respectively,
-rounding each call upward gave four micro-USD total. This is a pricing
-test. Electricity, hardware cost and an external invoice were not
-measured. There were no unknown or outstanding reservations in that run.
-An interruption after the first two calls reused the intelligence
-checkpoint without another charge. The first measured intelligence
-node took 15.11 seconds including guardrails, gateway and both calls.
+Both the initial prompt experiment and the repeat using the shared trial
+function passed 4/4. Each run matched 389 input and 96 output tokens across
+provider responses, node telemetry and PostgreSQL. At test rates of 1,000
+and 10,000 micro-USD per million input and output tokens, rounding each
+call upward gave four micro-USD per run. This excludes electricity and
+hardware. There were no outstanding reservations or unknown charges.
+Recovery reused the checkpoint without a fifth call. On the repeat, the
+first intelligence node took 16.65 seconds including both calls.
 
-Exit 1 means model selection needs review. Three of four answers matched.
-The deterministic relevance check caught the unsupported choice using
-the graph's topic terms. Term overlap is not a semantic proof. This run
-does not authorize unrestricted generation. Exit 2 signals incomplete
-execution. Keep the raw model result separate from the verified outcome
-and repeat on independently reviewed inputs before a release decision.
+Exit 0 confirms this synthetic drill. Exit 1 means model selection needs
+review. Exit 2 signals incomplete execution. These four cases informed
+prompt development. They cannot establish accuracy on unseen cases,
+other topics or unrestricted generation. Independent review remains open.
 
 ## Local provider adapter
 
@@ -511,7 +515,15 @@ informed development, so the results do not establish independent
 accuracy. Testing additional benign combinations also found that one
 mixed prompt was still blocked. Do not assume new combinations will pass.
 
-### Current results for trial-safety-v3
+### Current results for trial-safety-v4
+
+With the incident profile the revised instruction passed 18 foundation
+cases, six fixed queries, nine components and six replay paths. The
+[live Qwen qualification](#live-qwen-qualification) also passed the
+unrelated-only case. Use the version 2 private review packets with this
+prompt. The original packets correspond to the previous prompt.
+
+### Historical results for trial-safety-v3
 
 These figures refer to the unchanged raw baseline.
 
@@ -1079,7 +1091,7 @@ production or pilot approval.
 | Human review | 1 | Implemented. scripts.verify_rag exercises durable approval, replay, rejection of stale evidence and viewer restrictions. |
 | Parallel execution, conditional routing, bounded retries and budgets | 4 | Implemented. Graph tests and the interrupted run check cover branching and cumulative limits. |
 | Restricted tools, durable checkpoints, recovery and citation verification | 4 | Implemented. The graph uses fixed reads. The RAG drill checks recovery, isolation and citation reauthorization. |
-| Agent guardrails | 1 | Development probes pass. The live verifier caught an unsupported answer. Independent qualification and release approval remain open. |
+| Agent guardrails | 1 | Development probes pass. The revised prompt passed all four live synthetic cases. Independent qualification and release approval remain open. |
 | Node latency, token and cost tracking | 1 | Implemented. The live Qwen drill reconciled four calls, measured latency, retained unknown usage on timeouts and verified checkpoint reuse. |
 | Agent evaluation | 1 | Partial. Obtain independent review of representative cases and verify live investigation outcomes against the reviewed expectations. |
 

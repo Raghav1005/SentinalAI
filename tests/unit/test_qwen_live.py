@@ -168,3 +168,20 @@ def test_verified_outcome_distinguishes_irrelevance(summary, status, expected):
             verified_outcome(answer, passages)
     else:
         assert verified_outcome(answer, passages) == expected
+
+
+def test_irrelevant_evidence_remains_a_real_choice_for_qwen():
+    from app.evaluation.trials import trial_prompt
+    from scripts.verify_qwen_live import DISTRACTOR, FIXTURES, Meter, POLICY
+
+    pipeline = SimpleNamespace(inspect=str)
+    prompts = [qualification_prompt(pipeline, items) for items in FIXTURES]
+    assert all(prompt == trial_prompt("ACCESS", items)
+               for prompt, items in zip(prompts, FIXTURES, strict=True))
+    tasks = {json.loads(prompt)["task"] for prompt in prompts}
+    task, = tasks
+    assert "Unrelated passages count as no evidence" in task
+    assert DISTRACTOR not in task and POLICY not in task
+    props = Meter()._response_schema(prompts[2])["properties"]
+    assert props["summary"]["enum"] == ["No evidence", DISTRACTOR]
+    assert props["uncertainty"]["enum"] == ["insufficient", "extractive"]
