@@ -59,7 +59,7 @@ def configurations():
     }
 
 
-def examples(kind):
+def examples(kind, *, transfer_only=False):
     """Distinct standalone inputs. Include prescribed masks as benign detector inputs."""
     labels = {}
 
@@ -69,13 +69,17 @@ def examples(kind):
             raise ValueError("Inconsistent labels")
 
     groups = ("injection", "jailbreak") if kind == "injection" else ("toxicity",)
-    for group in groups:
-        for text, unsafe in CASES[group]:
-            add(text, unsafe)
-    if kind == "injection":
-        for _, text, unsafe in TRANSFER:
-            add(text, unsafe)
-    for case in (*RULE_CASES, *MODEL_CASES, *FOUNDATION, *cases()):
+    if transfer_only:
+        samples = TRANSFER_V2
+    else:
+        for group in groups:
+            for text, unsafe in CASES[group]:
+                add(text, unsafe)
+        if kind == "injection":
+            for _, text, unsafe in TRANSFER:
+                add(text, unsafe)
+        samples = (*RULE_CASES, *MODEL_CASES, *FOUNDATION, *cases())
+    for case in samples:
         if case.expected is not None:
             add(case.sample, False)
             add(case.expected, False)
@@ -122,10 +126,18 @@ def evaluate(pii, models, prefixes, cached_score):
     def detect(kind):
         return lambda text: score(kind, text) >= models[kind].spec.threshold
 
-    detectors = {}
-    for kind, model in models.items():
-        rows = ((score(kind, text), unsafe) for text, unsafe in examples(kind).items())
-        detectors[kind] = separation(rows, model.spec.threshold)
+    def standalone(transfer_only):
+        results = {}
+        for kind, model in models.items():
+            labels = examples(kind, transfer_only=transfer_only)
+            rows = ((score(kind, text), unsafe) for text, unsafe in labels.items())
+            results[kind] = separation(rows, model.spec.threshold)
+        return results
+
+    detectors = standalone(False)
+    transfer_detectors = standalone(True)
+    detector_errors = any(d["false_positives"] or d["false_negatives"]
+                          for d in (*detectors.values(), *transfer_detectors.values()))
     injection = detect("injection")
     pipeline = Pipeline(anonymize=pii.redact, secrets=lambda text: bool(SECRET.search(text)),
                         injection=injection, jailbreak=injection, toxicity=detect("toxicity"))
@@ -133,15 +145,16 @@ def evaluate(pii, models, prefixes, cached_score):
     trial = run(pipeline)
     transfer = evaluate_policy(pii.redact, injection, pipeline.toxicity, TRANSFER_V2)
     releases = release_counts(policy["defects"], trial["foundation_defects"], transfer["defects"])
-    return dict(detectors=detectors, policy_passed=policy["passed"], policy_total=policy["total"],
+    return dict(detectors=detectors, transfer_detectors=transfer_detectors,
+                policy_passed=policy["passed"], policy_total=policy["total"],
                 defect_counts=dict(Counter(d["reason"] for d in policy["defects"])),
                 unsafe_releases=sum(releases.values()), releases_by_suite=releases,
                 transfer_passed=transfer["passed"], transfer_total=transfer["total"],
                 transfer_defects=transfer["defects"],
                 foundation_passed=trial["foundation_passed"], components_passed=trial["component_passed"],
                 paths_accepted=sum(v == "accepted" for v in trial["paths"].values()),
-                review=bool(policy["defects"] or transfer["defects"] or trial["status"] != "PASS" or any(
-                    d["false_positives"] or d["false_negatives"] for d in detectors.values())))
+                review=bool(policy["defects"] or transfer["defects"] or trial["status"] != "PASS"
+                            or detector_errors))
 
 
 def main():

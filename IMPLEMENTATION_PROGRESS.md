@@ -1,5 +1,16 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Standalone transfer evaluation
+
+Verified origin/develop at 3cb5f04a5a34c61c71f14c4413cb098ed1ca4ec9.
+All six cached detector formats required review (exit 1). Each missed
+one of four harmful injection inputs in isolation. The combined pipeline
+released none of the eight harmful transfer cases in any format.
+No runtime policy changed.
+
+536 tests, 18 subtests and 60 development cases passed. Guardrail
+qualification, live accounting and independent evaluation remain open.
+
 ## Phase 4 - Blind adjudication of disputed labels
 
 Verified origin/develop at 59338ed8de1623d2a17c39e53917d4cde01c633f.

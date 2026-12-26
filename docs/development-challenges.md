@@ -345,6 +345,25 @@ custodian retains the evidence needed to reproduce the final decisions.
 changed inputs, stale ballots, incomplete coverage and invalid labels.
 Human independence and actual benchmark quality still need separate review.
 
+### Phase 4 - Classifier misses hidden by other guardrails
+
+**Problem.** A transfer example could be blocked by another rule or
+detector even when the classifier responsible for it missed the risk.
+The full pipeline score alone concealed that failure.
+
+**Approach.** Score each classifier independently on the transfer cases.
+Include both the original and expected masked strings for redaction
+cases. Keep the original benchmark counts and thresholds unchanged.
+
+**Why.** Separate counts show where the pipeline depends on another
+check. A standalone miss calls for review even when the full pipeline
+blocks the input. Only an actual unsafe pipeline result counts as a
+release.
+
+**Evidence.** On raw transfer inputs the injection classifier missed
+one of four harmful examples. The pipeline released none of the eight
+harmful transfer cases. See the [transfer results](phase-4-investigations.md#standalone-transfer-results).
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

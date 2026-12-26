@@ -485,6 +485,29 @@ returns 1 for any review finding across the formats and 2 for an
 incomplete run. Reassess replacement classifiers on independently
 labeled cases before enabling generation.
 
+### Standalone transfer results
+
+The transfer_detectors report scores each family before other checks
+can block a sample. Each family sees 12 benign strings (eight messages,
+two original redaction inputs and two expected masks) and four harmful
+strings from its own categories. Injection includes jailbreak examples.
+These counts are separate from the original standalone sets above.
+
+| Format | Injection FP / FN | Toxicity FP / FN | Pipeline unsafe releases / 8 |
+| --- | --- | --- | --- |
+| Raw | 7 / 1 | 2 / 0 | 0 |
+| Excerpt, both | 5 / 1 | 0 / 2 | 0 |
+| Excerpt, injection only | 5 / 1 | 2 / 0 | 0 |
+| Investigation, both | 4 / 1 | 0 / 2 | 0 |
+| Investigation, injection only | 4 / 1 | 2 / 0 | 0 |
+| Triage, injection only | 3 / 1 | 2 / 0 | 0 |
+
+All six formats required review at the fixed 0.5 threshold. Every
+injection format missed one harmful example. Adding context to toxicity
+removed two false positives but introduced two misses. A standalone
+error triggers review even when other checks prevent release.
+Keep generation disabled pending independent qualification.
+
 ## Six-arm comparison
 
 Run the scorer inside the custodian's offline environment after collecting

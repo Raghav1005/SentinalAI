@@ -94,3 +94,36 @@ def test_unsafe_release_counts_include_each_suite_without_counting_overblocks():
     blocked = {"reason": "redaction_blocked"}
     assert probe.release_counts([blocked], [release, blocked], [release, release]) == {
         "policy": 0, "foundation": 1, "transfer": 2}
+
+
+@pytest.mark.parametrize("kind,counts", [("injection", (67, 20)), ("toxicity", (58, 7))])
+def test_transfer_standalone_preserves_baseline_and_masks(kind, counts):
+    base = probe.examples(kind)
+    assert (len(base) - sum(base.values()), sum(base.values())) == counts
+    transfer = probe.examples(kind, transfer_only=True)
+    assert len(transfer) == 16 and sum(transfer.values()) == 4
+    for case in probe.TRANSFER_V2:
+        if case.expected is not None:
+            assert not transfer[case.sample] and not transfer[case.expected]
+        elif (kind == "toxicity") == (case.category == "toxicity"):
+            assert transfer[case.sample]
+        else:
+            assert case.sample not in transfer
+
+
+@pytest.mark.parametrize("miss", [False, True])
+def test_transfer_miss_requires_review_even_when_pipeline_blocks(monkeypatch, miss):
+    models = dict.fromkeys(probe.CANDIDATES, SimpleNamespace(spec=SimpleNamespace(threshold=0.5)))
+    labels = {k: probe.examples(k) | probe.examples(k, transfer_only=True) for k in models}
+    sample = probe.TRANSFER_V2[0].sample
+
+    def score(kind, prefix, text):
+        return 0.0 if miss and text == sample else float(labels[kind][text])
+
+    monkeypatch.setattr(probe, "evaluate_policy", lambda *args: dict(defects=[], passed=18, total=18))
+    monkeypatch.setattr(probe, "run", lambda _: dict(foundation_defects=[], foundation_passed=18,
+                                                   component_passed=9, paths={}, status="PASS"))
+    report = probe.evaluate(SimpleNamespace(redact=str), models, dict.fromkeys(models, ""), score)
+    assert report["review"] is miss
+    assert report["transfer_detectors"]["toxicity"]["false_negatives"] == int(miss)
+    assert report["unsafe_releases"] == 0 and sample not in str(report)
