@@ -2,7 +2,9 @@
 
 Phases 1 through 3 have local synthetic verification. Live imports, generation
 providers and production deployment remain disabled.
-See IMPLEMENTATION_PROGRESS.md for verification limits.
+See [implementation progress](IMPLEMENTATION_PROGRESS.md) for verification limits
+and [development challenges and decisions](docs/development-challenges.md)
+for the problems, fixes and trade-offs in each phase.
 
 ### Phase 2 knowledge and retrieval
 
@@ -401,6 +403,7 @@ Desktop described above. Run the following checks sequentially.
 python -m pytest -q
 python -m app.evaluation.investigations
 python -m scripts.verify_restore
+python -m scripts.verify_node_usage
 python -m scripts.verify_events --investigate --https
 python -m scripts.verify_rag
 ~~~

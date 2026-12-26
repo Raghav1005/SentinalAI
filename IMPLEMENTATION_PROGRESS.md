@@ -1,5 +1,19 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Node usage reconciliation and development history
+
+Verified origin/develop at e6d274483fc91dc8e989c0a6fd4e7ac1beb01158.
+scripts.verify_node_usage passed on disposable PostgreSQL with a simulated
+provider and guardrails. Two searches settled once across a retry. Invalid
+output was charged and a subsequent timeout remained unconfirmed. The
+node and ledger agreed on 396 charged tokens and three micro-USD across
+four dispatches. Production model usage remains unverified.
+
+466 tests and 18 subtests passed in 18.06 seconds. All 60 development
+cases passed. See [development challenges and decisions](docs/development-challenges.md)
+for phase history, rationale and remaining risks. Guardrails, live usage
+accounting and independent agent evaluation remain partial.
+
 ## Phase 4 - Analyst risk explanation and acceptance review
 
 Verified origin/develop at 19fa831f993b1584866f74882de69c534910a580.

@@ -656,6 +656,24 @@ it. Node and gateway totals overlap and must never be added. The current
 graph makes no generative calls. Its embedding and ranking work consumes
 local resources outside generative token accounting.
 
+Run `python -m scripts.verify_node_usage` to inject a synthetic search
+adapter into the intelligence node on disposable PostgreSQL. Only this
+fixture calls the gateway from the node. The fixed provider reports 100
+input and 32 output tokens per response. At the fixture rates each
+settlement rounds up to one micro-USD.
+
+| Checkpoint | Dispatches | Charged tokens | Charged micro-USD | Unconfirmed |
+| --- | ---: | ---: | ---: | ---: |
+| Interruption after two searches | 2 | 264 | 2 | 0 |
+| Recovery with checkpoint reuse | 2 | 264 | 2 | 0 |
+| Malformed response on a new job | 3 | 396 | 3 | 0 |
+| Timeout on a new job | 4 | 396 | 3 | 1 |
+
+These cumulative totals agree because the fixture uses a fresh tenant
+with no other calls. The timeout raises usage_unconfirmed. The drill
+also checks that the other seven nodes receive no calls. Provider output
+and guardrail decisions are simulated. No external provider is contacted.
+
 Measurements are recorded in the worker transaction when an attempt
 finishes or handles a failure under a valid lease. A process crash,
 cancellation or stale lease can leave incomplete node samples. The
