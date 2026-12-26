@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.responses import JSONResponse
 
 from app.operations import overview
+from app.notices import Inbox
 from app.events.normalize import Source
 from app.events.service import Events, Conflict, Limited, Stale
 
@@ -124,6 +125,16 @@ class EventEndpoints:
         @api.get("/v1/operations")
         async def operations(request: Request, minutes: int = 60):
             return await browser(request, partial(overview, service), minutes)
+
+        inbox = Inbox(service)
+
+        @api.get("/v1/operations/notices")
+        async def notices(request: Request):
+            return await browser(request, inbox.recent)
+
+        @api.post("/v1/operations/notices/{notice}/acknowledge")
+        async def acknowledge(request: Request, notice: UUID):
+            return await browser(request, inbox.acknowledge, notice, command(request))
 
         @api.get("/v1/incidents")
         async def incidents(request: Request, status: str | None = None, level: str | None = None,

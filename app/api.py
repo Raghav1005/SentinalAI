@@ -81,7 +81,7 @@ class Boundary:
                     return await reject(404)
                 action = AUTH_ACTIONS.get(scope["path"])
                 intake = self.events_enabled and scope["path"] == "/v1/events" and scope["method"] == "POST"
-                if self.events_enabled and (intake or scope["path"].startswith(("/v1/incidents", "/v1/runs/", "/v1/reports/"))):
+                if self.events_enabled and (intake or scope["path"].startswith(("/v1/incidents", "/v1/runs/", "/v1/reports/", "/v1/operations/"))):
                     action = "session"
                 limit = 1024 * 1024 if intake else LIMIT
                 lengths = h.getlist("content-length")

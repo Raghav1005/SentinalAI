@@ -1,12 +1,9 @@
 """Analyst-only encrypted notes and explicit, minimal viewer summaries."""
-from secrets import token_bytes
 from uuid import uuid4
-
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.database import membership
 from app.events.detect import severity
-from app.events.normalize import keyed
+from app.note_keys import NoteKey, NoteKeyUnavailable, decrypt, encrypt
 from app.events.service import Conflict, Limited, bind, history
 
 
@@ -23,16 +20,15 @@ class Notes:
         self.actor = actor
         self.run = run
         self.pipeline = pipeline
-        self.scope = f"{actor.tenant}/{actor.actor}/{actor.version}/{run}/{revision}"
-        self.cipher = AESGCM(bytes.fromhex(keyed(secret, "review-note-v1", self.scope)))
+        self.key = secret if isinstance(secret, NoteKey) else NoteKey(1, secret)
+        self.cipher = self.key.cipher(actor.tenant, actor.actor, actor.version, run, revision)
 
     def seal(self, note_id, text):
         raw = checked(self.pipeline, text).encode()
-        nonce = token_bytes(12)
-        return nonce + self.cipher.encrypt(nonce, raw, note_id.bytes)
+        return encrypt(self.cipher, note_id, raw)
 
     def open(self, note_id, data):
-        raw = self.cipher.decrypt(data[:12], data[12:], note_id.bytes)
+        raw = decrypt(self.cipher, note_id, data)
         return checked(self.pipeline, raw.decode())
 
     def append(self, conn, text):
@@ -42,17 +38,19 @@ class Notes:
         if count >= 50:
             raise Limited()
         conn.execute("""INSERT INTO sentinel.review_note
-            (tenant_id,run_id,note_id,actor_id,grant_version,sealed) VALUES (%s,%s,%s,%s,%s,%s)""",
+            (tenant_id,run_id,note_id,actor_id,grant_version,sealed,key_version) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
             (self.actor.tenant, self.run, note_id, self.actor.actor, self.actor.version,
-             self.seal(note_id, text)))
+             self.seal(note_id, text), self.key.version))
         return str(note_id)
 
     def read(self, conn):
-        rows = conn.execute("""SELECT note_id,sealed,created_at FROM sentinel.review_note
+        rows = conn.execute("""SELECT note_id,sealed,created_at,key_version FROM sentinel.review_note
             WHERE tenant_id=%s AND run_id=%s ORDER BY created_at,note_id LIMIT 50""",
             (self.actor.tenant, self.run)).fetchall()
+        if any(row[3] != self.key.version for row in rows):
+            raise NoteKeyUnavailable()
         return [dict(note_id=str(i), text=self.open(i, data), created_at=stamp.isoformat())
-                for i, data, stamp in rows]
+                for i, data, stamp, _ in rows]
 
 
 def publish(conn, actor, run, incident, revision):

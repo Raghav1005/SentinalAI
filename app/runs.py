@@ -14,6 +14,7 @@ from app.events.service import Conflict, Limited, Stale, bind, history
 from app.investigation import Reviews, preview
 from app.policy import Grant
 from app.operations import persist
+from app.note_keys import NoteKey
 from app.progress import Progress
 from app.review_access import Notes, publish, summary
 
@@ -32,7 +33,10 @@ class Lease:
 
 
 class Runs:
-    def __init__(self, reviews: Reviews):
+    def __init__(self, reviews: Reviews, *, note_key: NoteKey | None = None):
+        if note_key is not None and (not isinstance(note_key, NoteKey) or note_key.version == 1):
+            raise ValueError('Use the tenant secret for legacy notes')
+        self.note_key = note_key
         self.reviews = reviews
         self.events = reviews.events
 
@@ -232,7 +236,9 @@ class Runs:
                 raise Stale()
             report, _, prior = row
             self.reviews._guard(conn, actor, incident, current, report)
-            notes = Notes(self.events.secret, actor, run, current, getattr(self.reviews.engine, "pipeline", None))
+            notes = Notes(self.note_key or self.events.secret, actor, run, current,
+                          getattr(self.reviews.engine, "pipeline", None))
+            notes.key.check(conn, actor.tenant)
             if decision is None:
                 return dict(report=report, decision=prior, revision=current, notes=notes.read(conn))
             if revision is None or decision not in ("approve", "reject", "escalate", "request_investigation", "note", "publish"):

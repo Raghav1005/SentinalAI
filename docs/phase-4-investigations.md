@@ -96,7 +96,7 @@ milliseconds per node. No generative model is called.
 
 ## Queued investigations
 
-Apply migrations 001 through 013. Construct Runs(Reviews(events, engine))
+Apply migrations 001 through 015. Construct Runs(Reviews(events, engine))
 using the tenant's trusted Events and Retrieval services. Register it
 with EventEndpoints(events, sources, runs=runs). In a dedicated process
 with the same tenant configuration call runs.serve(stop) with a threading
@@ -146,9 +146,59 @@ The local pipeline must accept the text unchanged on both write and
 read. Rejected, transformed and unscannable notes fail closed. Notes are
 encrypted with AES-GCM using a derived key scoped to the tenant, actor,
 grant version, run and revision. Each note ID authenticates its own
-payload. Plan key migration before rotating the tenant secret. A missing
-key or a newly blocked note can prevent an analyst from opening a draft.
-No production key rotation workflow has been verified.
+payload. A missing key or a newly blocked note can prevent an analyst
+from opening a draft.
+
+## Note key rotation
+
+Migration 014 labels existing notes as version 1, which uses the original
+tenant secret and derivation. It creates a non-login maintenance role.
+The application login must never inherit that role. No HTTP route rotates
+keys. This procedure covers review notes only. Keep the event secret
+unchanged so event IDs, command digests and graph checkpoints remain valid.
+
+1. Test on a restored copy first. Preserve the current key for backups.
+   Stage a new independent random key of at least 32 bytes in protected
+   storage. Supply keys in memory. Keep them out of arguments and logs.
+2. Drain tenant traffic. Use a dedicated maintenance connection factory
+   that creates fresh TLS-verified PostgreSQL connections authorized to
+   assume sentinel_note_maintenance. Restrict access to this identity.
+   It can select a tenant scope and rewrite ciphertext across assignments.
+3. Call the maintenance function with trusted inputs. For the first
+   transition, old_secret is the original tenant secret.
+
+~~~python
+from app.note_keys import NoteKey
+from scripts.rotate_note_keys import rotate
+
+old = NoteKey(1, old_secret)
+new = NoteKey(2, staged_secret)
+migrated = rotate(maintenance_factory, tenant_id, old, new)
+~~~
+
+4. After commit, construct Runs(reviews, note_key=new) in every process
+   handling analyst reports. Validate an existing note, a fresh note and
+   a restart before restoring normal traffic. Remove the maintenance
+   login's role membership when finished. Preserve backup keys according
+   to the approved backup and hold policy.
+5. For later rotations use the active note key and its immediate successor.
+   A retry with the already active target returns zero. The database stores
+   version history, keyed verification tags, counts and timestamps. Never
+   use the old note key for a new version.
+
+The transaction holds the same tenant lock as the event service. It
+streams rows in batches of 50, authenticates each note, encrypts it
+with a fresh nonce, then verifies the bytes returned by PostgreSQL.
+It includes retained notes that the current analyst cannot see.
+Any failure before commit rolls back the entire transaction. If commit
+status is uncertain, retry with the same target before switching the
+application. A stale version or incorrect registered key blocks analyst
+report access. Key loss cannot be repaired by this procedure.
+
+The local RAG drill verifies two cutovers, rollback after an interrupted
+rewrite, replay, wrong-key rejection and restart recovery. Production
+secret-store integration, backup restoration and large-tenant lock
+duration remain unverified.
 
 ## Viewer release
 
@@ -267,7 +317,7 @@ up to 1,000 measurements older than 30 days per pass.
 
 ### Alert handling
 
-The endpoint evaluates alerts when read. No outbound notification is sent.
+The endpoint evaluates alerts for the requested window. The inbox below uses a fixed one-hour window.
 
 | Alert | Condition and first check |
 | --- | --- |
@@ -278,8 +328,35 @@ The endpoint evaluates alerts when read. No outbound notification is sent.
 | budget_frozen, budget_overrun | Check provider usage against the policy before restoring service |
 | usage_unconfirmed | Reconcile unknown ledger tickets or missing node usage before any retry |
 
+### Operations inbox
+
+Migration 015 adds a tenant-wide administrator inbox. Run
+`Inbox(events).serve(admin, stop)` from `app.notices` in a separate
+monitor process with an authorized, server-resolved administrator grant
+and a threading event. The monitor checks membership on every poll.
+Revocation stops it. Transient errors leave the last state intact and
+produce a generic warning. The API does not start a monitor automatically.
+
+The monitor polls every 30 seconds. A transition into an alert condition
+creates a notice. Concurrent polls share a tenant lock. Acknowledging
+a notice leaves the condition active. A clear condition resolves the
+notice and a recurrence creates a new one. Resolved notices expire
+after 30 days during a subsequent successful poll. Conditions that start
+and end between polls can go unseen. No email, webhook or external
+notification service is configured.
+
+- GET /v1/operations/notices returns up to 50 notices, active first.
+- POST /v1/operations/notices/{id}/acknowledge requires the usual
+  session, origin, CSRF token and UUID idempotency key. Retrying a
+  command returns the original timestamp. A new acknowledgement of
+  an already resolved notice conflicts.
+
+Only notice IDs, fixed codes and timestamps appear in the inbox.
+History records the authorized actor for each transition. Acknowledgement
+is shared by administrators in that tenant.
+
 ## Remaining work
 
-Independent agent evaluation, notification delivery and tested key rotation
-remain open. Confirm retention with the data owner and review relevance
-before enabling real data.
+Independent evaluation, a sealed benchmark and final acceptance remain
+open. Confirm retention with the data owner, exercise production key
+recovery and review relevance before enabling real data.

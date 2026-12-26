@@ -1,5 +1,21 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Note rotation and operations inbox in progress
+
+Verified origin/develop at d262681bac2099b39df42f064f005f7f90414441.
+Migration 014, app/note_keys.py and scripts/rotate_note_keys.py separate
+review-note keys from event identity. Migration 015 and app/notices.py
+add a tenant administrator inbox with acknowledgement, deduplication,
+resolution and recurrence. See docs/phase-4-investigations.md for setup.
+
+377 tests and 13 subtests passed in 15.03 seconds. All 60 development
+cases passed. scripts.verify_rag verified rollback during rotation,
+retirement, replay and recovery on disposable PostgreSQL. The HTTPS
+event harness passed migrations 001-015, concurrent polling, administrator
+access, CSRF, acknowledgement replay and tenant isolation. Guardrail
+models were simulated. No live keys were changed and no monitor deployed.
+Independent evaluation, backup recovery and final acceptance remain open.
+
 ## Phase 4 - Investigation operations and model usage in progress
 
 Verified origin/develop at 12db174c2ecdfc24904c7e5f85ffb668199b76b3.

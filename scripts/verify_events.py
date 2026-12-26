@@ -111,9 +111,9 @@ def check(factory, cid, actors, investigate=False):
         denied(Exhausted, tracker.read, True)
         require(first.attempt == 1 and jobs.claim() is None, "Concurrent claim")
         expire_lease()
-        second = Runs(Reviews(service, engine)).claim()
-        require(second.run == job and second.attempt == 2, "Lease recovery")
-        resumed = Progress(service, second)
+        replacement = Runs(Reviews(service, engine)).claim()
+        require(replacement.run == job and replacement.attempt == 2, "Lease recovery")
+        resumed = Progress(service, replacement)
         require(resumed.enter("logs") == {"counts": {"failure": 5}}, "Saved log counts lost")
         denied(Exhausted, resumed.read, True)
         for _ in range(4):
@@ -137,6 +137,22 @@ def check(factory, cid, actors, investigate=False):
         require("delivery_failed" in ops["alerts"] and ops["jobs"]["failed"] == 1, "Failure alert")
         denied(PermissionError, overview, service, viewer, 60)
         denied(PermissionError, overview, service, foreign, 60)
+        from app.notices import Inbox
+        inbox = Inbox(service)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            require(list(pool.map(inbox.poll, [admin, admin])) == [1, 1], "Concurrent monitor")
+        first_notice, = Inbox(service).recent(admin)
+        require(first_notice["code"] == "delivery_failed", "Incorrect notice")
+        denied(PermissionError, inbox.recent, viewer)
+        denied(PermissionError, inbox.poll, analyst)
+        denied(LookupError, Inbox(second).acknowledge, foreign, UUID(first_notice["notice_id"]), uuid4())
+        execute(cid, f"UPDATE sentinel.investigation_job SET finished=clock_timestamp()-interval '2 hours' "
+                     f"WHERE run_id='{job}'")
+        require(inbox.poll(admin) == 0 and inbox.recent(admin)[0]["resolved_at"], "Notice resolution")
+        denied(Conflict, inbox.acknowledge, admin, UUID(first_notice["notice_id"]), uuid4())
+        execute(cid, f"UPDATE sentinel.investigation_job SET finished=clock_timestamp() WHERE run_id='{job}'")
+        require(inbox.poll(admin) == 1 and len(inbox.recent(admin)) == 2, "Notice recurrence")
+        print("PASS in-app notice delivery, concurrent deduplication, resolution and recurrence", flush=True)
         print("PASS operational failure alert and tenant checks", flush=True)
         print("PASS persistent step, read and retrieval limits across attempts", flush=True)
         print("PASS lease recovery, stale worker rejection and three-attempt limit", flush=True)
@@ -231,6 +247,21 @@ def browser_check(root, users, port, factory, actors):
         require(ops.status_code == 200 and ops.json()["window_minutes"] == 60, "Admin operations")
         require(api.get("/v1/operations?minutes=1441").status_code == 422, "Unbounded operations window")
         require(str(admin.actor) not in ops.text and str(analyst.tenant) not in ops.text, "Metrics leak")
+        notices_url = "/v1/operations/notices"
+        notices = api.get(notices_url)
+        require(notices.status_code == 200, "Admin inbox")
+        if "delivery_failed" in ops.json()["alerts"]:
+            active, = [n for n in notices.json() if not n["resolved_at"]]
+            endpoint = notices_url + "/" + active["notice_id"] + "/acknowledge"
+            token = {"Idempotency-Key": str(uuid4())}
+            require(api.post(endpoint, headers=token).status_code == 403, "Notice CSRF")
+            receipt = api.post(endpoint, headers=admin_headers | token)
+            require(receipt.status_code == 200 and receipt.json()["acknowledged_at"]
+                    and api.post(endpoint, headers=admin_headers | token).json() == receipt.json(),
+                    "Notice replay")
+            require(api.get(notices_url).json()[0]["acknowledged_at"] == receipt.json()["acknowledged_at"],
+                    "Notice acknowledgement was not persisted")
+            print("PASS HTTPS admin inbox, CSRF and acknowledgement replay", flush=True)
         entry, = api.get("/v1/incidents?query=CHANGE").json()
         case = "/v1/incidents/" + entry["incident_id"]
         patch = {"analyst": str(analyst.actor)}
@@ -242,6 +273,7 @@ def browser_check(root, users, port, factory, actors):
         require(api.post("/v1/auth/logout", headers=admin_headers).status_code == 204, "Logout")
         sign_in(api, tls, users[0])
         require(api.get("/v1/operations").status_code == 403, "Analyst saw operations")
+        require(api.get(notices_url).status_code == 403, "Analyst saw notices")
         print("PASS HTTPS admin operations, window limits and role denial", flush=True)
         result = api.get(case)
         require(result.headers["etag"] == '"2"' and result.json()["alerts"][0]["rule"] == "CHANGE-1",
@@ -320,7 +352,7 @@ def main():
             grants[idx] = (user["id"], *grants[idx][1:])
         with database(root, image("postgres", "16-alpine")) as cid:
             port = seed(cid, root, grants)
-            for number in range(4, 14):
+            for number in range(4, 16):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             config = SimpleNamespace(db_host="127.0.0.1",
@@ -329,7 +361,7 @@ def main():
             check(factory, cid, actors, args.investigate)
             if args.https:
                 browser_check(root, users, port, factory, actors)
-    print("PASS migrations 001-013 and isolated PostgreSQL cleanup")
+    print("PASS migrations 001-015 and isolated PostgreSQL cleanup")
 
 
 if __name__ == "__main__":

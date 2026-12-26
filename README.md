@@ -393,8 +393,8 @@ python -m scripts.verify_rag
 The 60 development cases exercise routing, evidence checks, candidate
 mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
 with simulated empty guidance. Both integration harnesses apply migrations
-001 through 013. The RAG harness tests interrupted work, citation checks,
-private notes, explicit viewer publication, reassignment and draft expiry
+001 through 015. The RAG harness tests interrupted work, citation checks,
+private note rotation and recovery, viewer publication, reassignment and draft expiry
 with synthetic incidents and policies, PostgreSQL,
 Qdrant and local CPU models.
 It simulates scanners and guardrail models. See
@@ -404,3 +404,8 @@ With the event routes registered, signed-in tenant administrators can
 read `GET /v1/operations?minutes=60` for queue health, alerts, latency
 and usage. See [operations metrics](docs/phase-4-investigations.md#operations)
 for windows, retention and accounting boundaries.
+
+[Note key rotation](docs/phase-4-investigations.md#note-key-rotation)
+uses a separate maintenance identity. The [operations inbox](docs/phase-4-investigations.md#operations-inbox)
+requires a running monitor. Both are opt-in. The integration checks use
+disposable services, temporary keys and synthetic data.

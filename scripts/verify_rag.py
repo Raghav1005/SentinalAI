@@ -195,6 +195,7 @@ def exercise(factory, actors, clients, root, cid):
     private = jobs.report(analyst, job)
     require(len(private["notes"]) == 1 and private["notes"][0]["text"] == note[-1]
             and private["decision"] is None, "Pending notes")
+    jobs = check_rotation(factory, root, cid, jobs, analyst, job, revision, outsider)
     approval = (analyst, job, revision, uuid4(), "approve")
     require(jobs.report(*approval) == jobs.report(*approval), "Approval replay")
     denied(Conflict, jobs.report, analyst, job, revision, uuid4(), "reject")
@@ -340,6 +341,66 @@ def exercise(factory, actors, clients, root, cid):
     print("PASS tenant, actor, version, metadata, citation and revocation checks", flush=True)
 
 
+def check_rotation(factory, root, cid, jobs, analyst, job, revision, outsider):
+    """Disposable role, synthetic keys and a controlled rollback halfway through."""
+    from secrets import token_bytes, token_urlsafe
+    from unittest.mock import patch
+    import psycopg
+    from psycopg import sql
+    from psycopg.errors import InsufficientPrivilege
+    from cryptography.exceptions import InvalidTag
+    from app.note_keys import NoteKey, NoteKeyUnavailable, encrypt
+    from app.runs import Runs
+    from scripts.rotate_note_keys import rotate
+
+    password = token_urlsafe(36)
+    execute(cid, sql.SQL("CREATE ROLE rotation_fixture LOGIN NOINHERIT NOSUPERUSER "
+                         "NOBYPASSRLS PASSWORD {}; GRANT sentinel_note_maintenance TO rotation_fixture;")
+            .format(password).as_string())
+    with factory() as conn:
+        port = conn.info.port
+    maintenance = partial(psycopg.connect, host="127.0.0.1", port=port, user="rotation_fixture",
+                          password=password, dbname="sentinelai", sslmode="verify-full",
+                          sslrootcert=str(root/"db"/"tls.crt"), autocommit=True, connect_timeout=5)
+    tenant = analyst.tenant
+    legacy = NoteKey(1, jobs.events.secret)
+    second = NoteKey(2, token_bytes(32))
+    third = NoteKey(3, token_bytes(32))
+    jobs.report(analyst, job, revision, uuid4(), "note", "Second review note.")
+    original = jobs.report(analyst, job)
+    denied(InsufficientPrivilege, rotate, factory, tenant, legacy, second)
+    denied(InvalidTag, rotate, maintenance, tenant, NoteKey(1, token_bytes(32)), second)
+    calls = []
+    def interrupt(*args):
+        if calls:
+            raise RuntimeError("Synthetic rotation interruption")
+        calls.append(True)
+        return encrypt(*args)
+    with patch("scripts.rotate_note_keys.encrypt", side_effect=interrupt):
+        denied(RuntimeError, rotate, maintenance, tenant, legacy, second)
+    require(calls and jobs.report(analyst, job) == original, "Partial note rotation")
+    require(execute(cid, "SELECT count(*) FROM sentinel.note_key_history") == "0", "Partial key switch")
+    require(rotate(maintenance, tenant, legacy, second) == 2, "Unexpected migration count")
+    require(rotate(maintenance, tenant, legacy, second) == 0, "Repeated rotation")
+    denied(NoteKeyUnavailable, jobs.report, analyst, job)
+    denied(NoteKeyUnavailable, jobs.report, analyst, job, revision, uuid4(), "note", "Stale writer.")
+    wrong = Runs(jobs.reviews, note_key=NoteKey(2, token_bytes(32)))
+    denied(NoteKeyUnavailable, wrong.report, analyst, job)
+    recovered = Runs(jobs.reviews, note_key=second)
+    require(recovered.report(analyst, job) == original, "Restored note mismatch")
+    recovered.report(analyst, job, revision, uuid4(), "note", "Post-rotation note.")
+    latest = recovered.report(analyst, job)
+    denied(ValueError, rotate, maintenance, tenant, second, NoteKey(3, legacy.secret))
+    require(rotate(maintenance, tenant, second, third) == 3, "Second cutover failed")
+    denied(NoteKeyUnavailable, recovered.report, analyst, job)
+    current = Runs(jobs.reviews, note_key=third)
+    require(current.report(analyst, job) == latest, "Post-rotation recovery")
+    require(execute(cid, f"SELECT count(*) FROM sentinel.note_key_history WHERE tenant_id='{outsider.tenant}'")
+            == "0", "Foreign tenant changed")
+    print("PASS note rotation, rollback, key retirement, stale writer and restart recovery", flush=True)
+    return current
+
+
 def verify_generation(engine, analyst, query, citation):
     class Provider:
         forged = False
@@ -380,7 +441,7 @@ def main():
         with (qdrant(root/"vectors", scan_image=args.scan) as clients,
               database(root, image("postgres", "16-alpine")) as cid):
             port = seed(cid, root, grants)
-            for number in range(4, 14):
+            for number in range(4, 16):
                 path, = (ROOT/"migrations").glob(f"{number:03}_*.sql")
                 execute(cid, path.read_text(encoding="utf8"))
             execute(cid, "INSERT INTO sentinel.budget_policy "
