@@ -200,6 +200,38 @@ rewrite, replay, wrong-key rejection and restart recovery. Production
 secret-store integration, backup restoration and large-tenant lock
 duration remain unverified.
 
+## PostgreSQL restore rehearsal
+
+Run `python -m scripts.verify_restore` with Docker Desktop and the local
+PostgreSQL 16 Alpine image. The drill accepts no external archive or database
+address. It uses temporary TLS credentials, loopback ports, memory-backed
+databases and synthetic events. It simulates guardrails and empty retrieval.
+
+1. Create a draft, record a private note, rotate its key and leave one job
+   running and another queued. Dump the sentinel schema with pg_dump in
+   custom format. Authenticate and encrypt the bytes in memory with AES-GCM
+   using a separate ephemeral key and a unique drill identifier.
+2. Revoke the administrator after the snapshot and shut down the source.
+   Reject an altered archive, wrong key and mismatched identifier.
+3. Bootstrap cluster roles separately on the replacement instance. Restore
+   into an empty database in a single transaction. Before starting clients,
+   replay the fixture revocation and cancel unfinished work in one transaction.
+4. Check analyst and foreign tenant visibility under the runtime role.
+   Reject the retired and incorrect note keys. Verify the draft and note with
+   the matching key and replay the same command without duplicating the note.
+   Check both cancellations and reject the prior worker delivery.
+
+For a real recovery, keep clients and workers disconnected until operators
+verify the backup source, schema, current grants and key versions. Reconcile
+revocations, deletions, retention and legal holds against independent records.
+Check audit continuity, rebuild or restore vector collections and validate
+tenant isolation before reopening access. Stop if current state cannot be
+established. A trusted archive is essential because pg_restore executes SQL.
+
+This drill keeps the keys and simulated revocation outside the snapshot in
+the same process. Durable key escrow, independent change replay, offsite
+storage, vector recovery and production recovery targets remain untested.
+
 ## Viewer release
 
 Approval does not publish. An analyst must explicitly publish after

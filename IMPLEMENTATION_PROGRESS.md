@@ -1,5 +1,18 @@
 # SentinelAI implementation progress
 
+## Phase 4 - PostgreSQL recovery rehearsal
+
+Verified origin/develop at bcceb8a352b3602b393b90a27fcedb12758f2dcb.
+The offline scripts.verify_restore drill passed with migrations 001-015.
+Replacement startup through verification took 5.47 seconds for a synthetic
+incident. Checks covered archive authentication, role isolation, revocation
+replay, rotated note keys, command replay and cancellation of queued and
+leased work. See docs/phase-4-investigations.md for scope and limitations.
+
+377 tests and 13 subtests passed in 17.09 seconds. All 60 development
+cases passed. Independent evaluation, production recovery validation
+and final acceptance remain open.
+
 ## Phase 4 - Note rotation and operations inbox in progress
 
 Verified origin/develop at d262681bac2099b39df42f064f005f7f90414441.

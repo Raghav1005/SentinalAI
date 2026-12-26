@@ -386,13 +386,16 @@ Desktop described above. Run the following checks sequentially.
 ~~~powershell
 python -m pytest -q
 python -m app.evaluation.investigations
+python -m scripts.verify_restore
 python -m scripts.verify_events --investigate --https
 python -m scripts.verify_rag
 ~~~
 
 The 60 development cases exercise routing, evidence checks, candidate
 mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
-with simulated empty guidance. Both integration harnesses apply migrations
+with simulated empty guidance. The restore drill uses two disposable PostgreSQL
+instances to verify encrypted backup recovery, rotated notes, revocation
+and stale worker rejection. All three harnesses apply migrations
 001 through 015. The RAG harness tests interrupted work, citation checks,
 private note rotation and recovery, viewer publication, reassignment and draft expiry
 with synthetic incidents and policies, PostgreSQL,
