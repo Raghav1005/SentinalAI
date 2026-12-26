@@ -383,6 +383,23 @@ text keeps fresh and recovered investigations subject to the same checks.
 the policy passage inside both evidence prompts, including when JSON was
 indented. Both remain blocked. Tests cover clean, denied and altered joins.
 
+### Phase 4 - Preserving passage boundaries in the trial prompt
+
+**Problem.** The PII classifier altered two assembled prompts even though
+each synthetic passage passed alone. Whitespace changes did not help.
+
+**Approach.** Snapshot passages before checking them. Encode each quote
+as its own text record between the task and the question. Keep the full
+prompt check, field checks and exact response matching.
+
+**Why.** A record makes boundaries explicit without changing the evidence
+or suppressing detector findings. A single snapshot keeps inspected and
+serialized inputs consistent, including one-shot iterators.
+
+**Evidence.** All nine components and six paths passed on the cached
+models. These correlated development checks cannot establish safety on
+new inputs. Six independent foundation cases still failed.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

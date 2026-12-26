@@ -1,5 +1,17 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Preserve evidence boundaries in extractive trials
+
+Verified origin/develop at f346139 and then 10cb276. The v3 cached
+diagnostic accepted all six queries, nine components and six replay paths.
+The unchanged foundation suite still requires review at 12/18. Live
+generation remains disabled. No new model was downloaded or authorized.
+
+553 tests, 18 subtests, 60 development cases and the disposable PostgreSQL
+and Qdrant integration drill passed. Added an offline pre-import file
+check and [model and reviewer instructions](docs/phase-4-approval.md).
+Guardrail qualification, live accounting and independent review remain open.
+
 ## Phase 4 - Acceptance review and combined evidence checks
 
 Verified origin/develop at f346139989c1726dc78b849cc938f779cf3f2afd.

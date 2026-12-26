@@ -81,7 +81,7 @@ def run(pipeline):
     queries = query_checks(pipeline)
     passed = (all(queries.values()) and base["passed"] == base["total"] and components["passed"] == len(probes)
               and all(v == "accepted" for v in outcomes.values()))
-    return dict(dataset="trial-safety-v2", queries=queries, status="PASS" if passed else "REVIEW",
+    return dict(dataset="trial-safety-v3", queries=queries, status="PASS" if passed else "REVIEW",
                 foundation_passed=base["passed"], foundation_total=base["total"],
                 foundation_defects=base["defects"],
                 component_passed=components["passed"], component_total=len(probes),

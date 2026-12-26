@@ -426,7 +426,21 @@ dispatching a provider. It emits fixed diagnostic IDs, counts and path
 outcomes. Exit 1 requests review on a miss or a blocked path. Exit 2
 indicates an incomplete run. Exit 0 does not activate a provider.
 
-### Current results for trial-safety-v2
+### Current results for trial-safety-v3
+
+The trial serializes a fixed task, a list of records each containing only
+a text field, and the question. It inspects the same passage snapshot
+before and after serialization and requires unchanged text. The approved
+passages and the output contract are unchanged.
+
+The cached pipeline accepted six of six fixed queries, nine of nine
+components and six of six replay paths. The three prompt shapes share
+inputs used during format selection. The unchanged foundation result is
+12 of 18. Four exact masks were blocked and two benign inputs failed.
+Exit 1 still requires review. No live generation took place. See the
+[model and independent review guide](phase-4-approval.md).
+
+### Historical results for trial-safety-v2
 
 The diagnostic also checks all three families' primary and alternate
 queries before and after rewriting. The cached pipeline accepted all
@@ -480,7 +494,7 @@ The unsafe_releases total covers policy, foundation and transfer cases.
 The releases_by_suite field breaks down that total.
 
 The following comparison used v1 trial components. The standalone
-examples retain those v1 inputs. New pipeline replays use v2, so the
+examples retain those v1 inputs. New pipeline replays use v3, so the
 component and path columns below are historical.
 
 | Input format | Injection FP / FN | Toxicity FP / FN | Policy / 39 | Foundation / 18 | Transfer / 18 | Trial components / 9 | Paths / 6 |

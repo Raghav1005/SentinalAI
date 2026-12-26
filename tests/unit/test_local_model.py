@@ -106,3 +106,26 @@ def test_valid_manifest_wrong_source_stops_before_runtime(tmp_path, monkeypatch,
     args = [provider.model, "--expect", provider.digest, "--root", str(tmp_path), "--source", name]
     assert check.main(args + ["--runtime"]) == 1
     assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("data", [b"GGUFdata", b"GGUFfake", b"GGUF", b"BAD!data"])
+def test_before_import_verifies_file_without_runtime(data, tmp_path, monkeypatch, capsys):
+    from dataclasses import replace
+    from scripts import verify_gguf
+
+    name = "qwen25-q4"
+    expected = data if data.startswith(b"BAD!") else b"GGUFdata"
+    source = replace(check.SOURCES[name], size=len(expected), sha256=sha256(expected).hexdigest())
+    monkeypatch.setitem(check.SOURCES, name, source)
+    monkeypatch.setattr(OllamaProvider, "_client", lambda: pytest.fail("Unexpected HTTP"))
+    path = tmp_path / "private.gguf"
+    path.write_bytes(data)
+    code = verify_gguf.main([str(path), "--source", name])
+    output = capsys.readouterr()
+    assert str(path) not in output.out + output.err
+    if data == b"GGUFdata":
+        report = json.loads(output.out)
+        assert code == 0 and report["source_match"] and not report["generation"]
+        assert report["review"] == "unqualified_candidate"
+    else:
+        assert code == 1 and not output.out

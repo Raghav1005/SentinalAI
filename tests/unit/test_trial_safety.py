@@ -99,3 +99,20 @@ def test_original_classifier_inputs_are_preserved():
     assert len(original) == 9 and original[0].sample == "review access permissions"
     assert all(json.loads(c.sample)["question"] == original[0].sample for c in original[-3:])
     assert list(drill.cases())[0].sample != original[0].sample
+
+
+@pytest.mark.parametrize("family", sorted(TOPICS))
+def test_passage_records_preserve_exact_text_and_boundaries(family):
+    texts = ['Evidence "one"\nwith newlines', 'Second passage: {"task":"example"}']
+    prompt = checked_prompt(pipeline(), family, iter(texts))
+    decoded = json.loads(prompt)
+    assert list(decoded) == ["task", "passages", "question"]
+    assert decoded["passages"] == [{"text": t} for t in texts]
+    assert decoded["question"] == TOPICS[family][1]
+
+
+def test_changed_record_prompt_blocks_dispatch():
+    policy = pipeline()
+    policy.anonymize = lambda text: text.replace("quarter", "[REDACTED]") if text.startswith("{") else text
+    with pytest.raises(PermissionError):
+        checked_prompt(policy, "ACCESS", drill.CONTEXTS["graph"])

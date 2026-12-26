@@ -482,7 +482,10 @@ def verify_trials(engine, service, analyst, peer, incident, revision, citation):
         async def generate(self, text, max_output):
             payload = json.loads(text)
             require(set(payload) == {"task", "question", "passages"}, "Unexpected trial fields")
-            passages = payload.pop("passages")
+            records = payload.pop("passages")
+            require(all(set(row) == {"text"} and type(row["text"]) is str for row in records),
+                    "Unexpected passage fields")
+            passages = [row["text"] for row in records]
             self.calls.append((payload, len(passages)))
             result = (dict(summary=passages[0], uncertainty="extractive") if passages
                       else dict(summary="No evidence", uncertainty="insufficient"))
