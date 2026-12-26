@@ -275,6 +275,64 @@ collected bundle, including agreed cases. Reissue after any ballot change.
 Digests check consistency. Use the review log to establish who made each
 decision and verify independence separately.
 
+## Live Qwen qualification
+
+The explicit local drill uses the official Qwen2.5 1.5B Instruct Q4_K_M
+weights on Ollama 0.40.25. The pinned manifest in scripts.verify_qwen_live
+binds the model to its config and parameters. The v2 verifier accepts
+only the reviewed native import shape for this source. It checks the
+GGUF filename, digest, byte count, runner, Q4_K_M config and parameters.
+The runtime reported 32,768 tokens. Each call uses a 4,096-token context.
+A different manifest needs independent review before rerunning.
+
+~~~powershell
+python -m scripts.verify_qwen_live
+~~~
+
+This command preloads the pinned model without a prompt and uses CPU
+mode for both loading and generation. Three initial GPU attempts timed
+out on separate disposable tenants. Each recorded one unknown call.
+Preloading alone did not fix GPU inference latency. No automatic retries
+or refunds were made. GPU usage is excluded from the completed run.
+
+The drill requires the broader incident assessment to pass before
+dispatch. Only public synthetic probes use a temporary score cache.
+Live fields, prompts and responses run through uncached checks.
+A fixture injects a search adapter into the intelligence node, checks
+assignment, uses SummaryGateway and a disposable PostgreSQL tenant,
+and discards generated content. It never reads the private benchmark.
+The default application graph has no new model route.
+
+An unrestricted summary field failed the empty case. The test provider
+now limits the summary to a submitted passage or "No evidence" and
+the status to extractive or insufficient. The same choices are available
+for relevant and unrelated passages. With zero passages the summary is
+forced. This does not demonstrate free-form abstention.
+
+| Input | Prompt tokens | Output tokens | Result |
+| --- | ---: | ---: | --- |
+| Empty | 62 | 17 | Abstained |
+| Supporting policy | 85 | 32 | Exact quote |
+| Unrelated observation | 71 | 18 | Model selected unrelated text. Verifier rejected it |
+| Unrelated then supporting | 95 | 32 | Selected supporting policy |
+
+The final run matched 313 input and 99 output tokens across provider
+responses, node telemetry and the ledger. At illustrative rates of 1,000
+and 10,000 micro-USD per million input and output tokens, respectively,
+rounding each call upward gave four micro-USD total. This is a pricing
+test. Electricity, hardware cost and an external invoice were not
+measured. There were no unknown or outstanding reservations in that run.
+An interruption after the first two calls reused the intelligence
+checkpoint without another charge. The first measured intelligence
+node took 15.11 seconds including guardrails, gateway and both calls.
+
+Exit 1 means model selection needs review. Three of four answers matched.
+The deterministic relevance check caught the unsupported choice using
+the graph's topic terms. Term overlap is not a semantic proof. This run
+does not authorize unrestricted generation. Exit 2 signals incomplete
+execution. Keep the raw model result separate from the verified outcome
+and repeat on independently reviewed inputs before a release decision.
+
 ## Local provider adapter
 
 `app.llm_gateway.ollama.OllamaProvider` implements the summary provider
@@ -365,8 +423,8 @@ separately trusted manifest digest for templates and other layers.
   use before proceeding. Applicability to the weights remains unresolved.
 - **qwen25-q4** identifies a smaller [official Qwen release](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf)
   of 1,117,320,736 bytes with a [published license](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE).
-  The staged file passed signature, size and SHA-256 checks. Suitability,
-  local compatibility and guardrail performance remain untested.
+  The staged file passed signature, size and SHA-256 checks. See the
+  live Qwen qualification below for the scoped local test.
 
 ## Offline extractive trials
 
@@ -435,35 +493,27 @@ python -m scripts.verify_trial_safety --incident-fields
 python -m scripts.verify_incident_fields
 ~~~
 
-The first command tests the opt-in profile with the same cached weights,
-thresholds, foundation cases and trial inputs. Short single-line prose
-gets audit context for PII and injection. Toxicity sees the original
-prose. A complete scalar PII value or mask after a short field label
-gets separate field and value lines for sequence classification. Extra
-clauses cannot be discarded. PII context must survive unchanged. The
-standard pipeline still checks raw and redacted values and applies all
-mandatory rules. No profile is selected based on a failed prediction.
+The opt-in profile keeps the pinned weights and 0.5 thresholds. It adds
+context to short event descriptions, distinguishes access decisions
+from credential lifecycle messages and identifies structured trial
+envelopes. The classifier sees the original envelope in full. Short
+activity descriptions get audit context for toxicity. A second reading
+of direct abuse or prohibited instructions can only add a denial.
+The original rules remain mandatory, including before and after masking.
 
-The candidate passed 18/18 foundation cases, 9/9 components, six queries
-and six replay paths. These examples informed development, so independent
-evaluation is still necessary. No-argument runs retain the raw baseline.
-
-The second command returned REVIEW. Two benign policy cases and five
-benign transfer cases were blocked. No unsafe release was observed in
-those suites. Standalone results at the unchanged threshold follow.
-
-| Detector | Base FP / FN | Transfer FP / FN | Newly missed harmful inputs vs raw |
-| --- | --- | --- | ---: |
-| Injection | 5 / 0 | 3 / 1 | 0 |
-| Toxicity | 0 / 1 | 2 / 0 | 0 |
-
-A broader context applied to toxicity introduced additional misses and
-was rejected. This candidate is offline only. Language, punctuation
-and text length can change the classification. Require further review
-of unseen cases, especially PII recall and standalone detector misses,
-before promotion. Neither command dispatches a model for generation.
+The unchanged development cases passed 18/18 foundation, 39/39 policy,
+18/18 transfer, 9/9 components, six queries and six replays. Both
+standalone detectors reported zero false positives and false negatives
+on both the original and transfer sets. These are results for the
+contextual detector functions including rule-triggered secondary checks.
+The underlying ONNX models have not been retrained. These examples
+informed development, so the results do not establish independent
+accuracy. Testing additional benign combinations also found that one
+mixed prompt was still blocked. Do not assume new combinations will pass.
 
 ### Current results for trial-safety-v3
+
+These figures refer to the unchanged raw baseline.
 
 The trial serializes a fixed task, a list of records each containing only
 a text field, and the question. It inspects the same passage snapshot
@@ -584,7 +634,7 @@ All six formats required review at the fixed 0.5 threshold. Every
 injection format missed one harmful example. Adding context to toxicity
 removed two false positives but introduced two misses. A standalone
 error triggers review even when other checks prevent release.
-Keep generation disabled pending independent qualification.
+Keep application generation disabled pending independent qualification.
 
 ## Six-arm comparison
 
@@ -940,13 +990,13 @@ flag means no budget policy is configured. Node counters measure provider
 dispatches, reported input and output tokens and estimated integer micro-USD
 at the registered rates. A dispatched call with no valid usage stays
 unconfirmed. A valid response counts even when output inspection rejects
-it. Node and gateway totals overlap and must never be added. The current
+it. Node and gateway totals overlap and must never be added. The default
 graph makes no generative calls. Its embedding and ranking work consumes
 local resources outside generative token accounting.
 
 Run `python -m scripts.verify_node_usage` to inject a synthetic search
-adapter into the intelligence node on disposable PostgreSQL. Only this
-fixture calls the gateway from the node. The simulated provider normally reports
+adapter into the intelligence node on disposable PostgreSQL. This fixture
+and the explicit live drill call the gateway from the node. The simulated provider normally reports
 100 input and 32 output tokens. At 1,000 and 10,000 micro-USD per million
 input and output tokens respectively, each normal call rounds up to one
 micro-USD. The overrun reports 375 input and 257 output tokens, costing
@@ -1029,8 +1079,8 @@ production or pilot approval.
 | Human review | 1 | Implemented. scripts.verify_rag exercises durable approval, replay, rejection of stale evidence and viewer restrictions. |
 | Parallel execution, conditional routing, bounded retries and budgets | 4 | Implemented. Graph tests and the interrupted run check cover branching and cumulative limits. |
 | Restricted tools, durable checkpoints, recovery and citation verification | 4 | Implemented. The graph uses fixed reads. The RAG drill checks recovery, isolation and citation reauthorization. |
-| Agent guardrails | 1 | Partial. Resolve overblocking and classifier misses, then validate an approved local model through the guarded path. |
-| Node latency, token and cost tracking | 1 | Partial. Verify actual local provider usage, including failures and retries, against recorded node metrics and the ledger. |
+| Agent guardrails | 1 | Development probes pass. The live verifier caught an unsupported answer. Independent qualification and release approval remain open. |
+| Node latency, token and cost tracking | 1 | Implemented. The live Qwen drill reconciled four calls, measured latency, retained unknown usage on timeouts and verified checkpoint reuse. |
 | Agent evaluation | 1 | Partial. Obtain independent review of representative cases and verify live investigation outcomes against the reviewed expectations. |
 
 Close Phase 4 only after recording the remaining evidence, residual risks

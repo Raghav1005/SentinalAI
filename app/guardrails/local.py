@@ -22,11 +22,12 @@ class DetectorSpec:
 def _verified(path: Path, digest: str, limit: int) -> bytes:
     if not path.is_absolute() or path.is_symlink() or not path.is_file():
         raise ValueError("Expected a local regular file")
-    if not 0 < path.stat().st_size <= limit:
+    size = path.stat().st_size
+    if not 0 < size <= limit:
         raise ValueError("Invalid artifact size")
     with path.open("rb") as stream:
-        data = stream.read(limit+1)
-    if len(data) > limit or sha256(data).hexdigest() != digest:
+        data = stream.read(size + 1)
+    if len(data) != size or sha256(data).hexdigest() != digest:
         raise ValueError("Unapproved artifact")
     return data
 

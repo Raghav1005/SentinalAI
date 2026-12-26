@@ -419,6 +419,27 @@ until independently evaluated.
 passed all six previous failures. Seven benign cases across the other
 suites and two standalone misses still need review.
 
+### Phase 4 - Live model accounting and relevance
+
+**Problem.** The native import used a newer manifest layout. GPU model
+loading and generation exceeded the client deadline. Correctly formatted
+output could still select unrelated evidence.
+
+**Approach.** Validate the exact pinned v2 file layout, preload without
+a prompt and opt into CPU mode only in the drill. Limit response choices
+to the provided evidence or abstention. Check topic relevance separately
+and retain the uncorrected score. Compare live counts and independently
+rounded charges to node telemetry and the ledger before and after recovery.
+
+**Why.** Bounded requests keep the worker lease enforceable. A valid
+quote can still be irrelevant. Separate scoring exposes that failure
+even when verification prevents the quote from reaching the report.
+
+**Evidence.** The final CPU run matched 412 tokens and four test
+micro-USD. The model selected an unrelated passage once in four calls.
+The [qualification report](phase-4-investigations.md#live-qwen-qualification)
+records the verifier rejection and remaining limitations.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

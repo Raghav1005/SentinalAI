@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Guarded Qwen qualification and live node accounting
+
+Imported sentinel-qwen25:1.5b-q4km on loopback Ollama. Verified the
+publisher file, native v2 manifest, three blobs and runtime context.
+The incident profile passed all existing policy, transfer, foundation,
+query, replay and standalone development probes. A separate benign
+mixed prompt was still blocked. Test data informed these changes.
+
+The final CPU drill reconciled four calls, 313 input and 99 output tokens
+and four micro-USD at synthetic rates. Recovery reused the checkpoint.
+Three earlier GPU timeouts were recorded as unknown on separate runs.
+Three of four model answers matched. The relevance check rejected the
+unsupported choice. No default route enabled. See the
+[live report](docs/phase-4-investigations.md#live-qwen-qualification).
+
+608 tests and 18 subtests passed, as did all 60 development cases.
+Phase 4 remains open for model quality and independent review.
+
 ## Phase 4 - Incident field evaluation and private review preparation
 
 The offline incident candidate passed 18/18 foundation cases, 9/9

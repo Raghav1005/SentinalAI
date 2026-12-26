@@ -1,14 +1,14 @@
 # Phase 4 approval and independent review
 
-Both decisions are pending. Start reviewer recruitment while the model is
-being evaluated. Keep generation disabled until guardrails qualify and
-the model owner permits a scoped test.
+The owner requested a scoped synthetic test. Broader deployment and
+independent human review remain pending. The live drill registers a
+temporary route for one disposable tenant only.
 
 ## Preparation status
 
 The staged Qwen file, publisher card and license are outside the checkout.
-The 1,117,320,736-byte GGUF passed the pre-import check. No model import,
-activation or approval has occurred. The private corpus contains 60
+The 1,117,320,736-byte GGUF passed the pre-import check and was imported
+as sentinel-qwen25:1.5b-q4km. See [live results](phase-4-investigations.md#live-qwen-qualification). The private corpus contains 60
 families with two tenant variants each, 60 development and 60 sealed
 cases. The custodian has two randomized packets with blank labels, a
 private manifest and a receipt. Review case realism, group assignments,

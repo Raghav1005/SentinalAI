@@ -91,17 +91,33 @@ def verify(root, provider, *, source=None):
         parts.insert(0, "library")
     if len(parts) == 2:
         parts.insert(0, "registry.ollama.ai")
-    path = regular(root, "manifests", *parts, tag)
+    # New Ollama imports use a different registry name and config contract.
+    modern = (parts[0] == "registry.ollama.ai" and
+              (root / "manifests-v2" / "ollama.com" / Path(*parts[1:]) / tag).exists())
+    if modern:
+        require(source is not None and source == SOURCES["qwen25-q4"])
+        path = regular(root, "manifests-v2", "ollama.com", *parts[1:], tag)
+    else:
+        path = regular(root, "manifests", *parts, tag)
     manifest = parse(checked_file(path, path.stat().st_size, provider.digest))
     require(manifest.get("schemaVersion") == 2 and manifest.get("mediaType") == MANIFEST)
     layers = manifest.get("layers")
     require(isinstance(layers, list) and 1 <= len(layers) <= 16)
     config = manifest.get("config")
     require(isinstance(config, dict) and config.get("mediaType") == CONFIG)
+    if modern:
+        require(set(manifest) == {"schemaVersion", "mediaType", "config", "layers", "runner", "format"})
+        require(manifest["runner"] == "llamacpp" and manifest["format"] == "gguf")
+        require(len(layers) == 2 and all(isinstance(item, dict) for item in layers))
+        require([item.get("mediaType") for item in layers] == [LAYER + "model", LAYER + "params"])
+        require(layers[0].get("from") == source.filename)
     model_bytes = 0
     licenses = 0
     for entry in [config, *layers]:
-        require(isinstance(entry, dict) and set(entry) == {"mediaType", "size", "digest"})
+        keys = {"mediaType", "size", "digest"}
+        if modern and entry is layers[0]:
+            keys.add("from")
+        require(isinstance(entry, dict) and set(entry) == keys)
         kind = entry["mediaType"]
         if entry is not config:
             require(kind in {LAYER + key for key in ("model", "template", "params", "license")})
@@ -113,6 +129,10 @@ def verify(root, provider, *, source=None):
         if entry is config:
             metadata = parse(raw)
             require(metadata.get("model_format") == "gguf")
+            if modern:
+                require(metadata == dict(model_format="gguf", model_family="qwen2", model_families=["qwen2"],
+                                         model_type="1.8B", file_type="Q4_K_M"))
+                continue
             rootfs = metadata.get("rootfs")
             require(isinstance(rootfs, dict) and all(isinstance(item, dict) for item in layers)
                     and rootfs.get("diff_ids") == [item.get("digest") for item in layers])
@@ -121,6 +141,10 @@ def verify(root, provider, *, source=None):
             model_bytes = entry["size"]
             if source is not None:
                 require(model_bytes == source.size and pin[7:] == source.sha256)
+        elif modern:
+            params = parse(raw)
+            require(params == {"num_ctx": 4096, "temperature": 0}
+                    and all(type(v) is int for v in params.values()))
         elif kind == LAYER + "license":
             licenses += 1
     require(model_bytes > 0)

@@ -35,9 +35,10 @@ class OllamaProvider:
     """Only trusted startup code may supply a reviewed local tag and manifest digest."""
     model: str
     digest: str
+    cpu_only: bool = False
 
     def __post_init__(self):
-        if (not isinstance(self.model, str) or len(self.model) > 180
+        if (type(self.cpu_only) is not bool or not isinstance(self.model, str) or len(self.model) > 180
                 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9][a-zA-Z0-9_.-]*){0,2}"
                                     r":[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.model)
                 or "cloud" in self.model.lower() or not isinstance(self.digest, str)
@@ -58,6 +59,24 @@ class OllamaProvider:
     async def verify_runtime(self):
         async with self._client() as client:
             return await self._verify(client)
+
+    def _options(self, **kwargs):
+        options = dict(num_ctx=_CONTEXT, **kwargs)
+        if self.cpu_only:
+            options["num_gpu"] = 0
+        return options
+
+    async def preload(self):
+        """Load only the verified local model, with no prompt or generated tokens."""
+        async with self._client() as client:
+            await self._verify(client)
+            client.timeout = httpx.Timeout(90)
+            result = await _json(client, "/api/generate", dict(
+                model=self.model, stream=False, keep_alive="5m", options=self._options()))
+            if (result.get("model") != self.model or result.get("done") is not True
+                    or result.get("done_reason") != "load" or result.get("response") != ""
+                    or any(result.get(k) for k in ("eval_count", "prompt_eval_count", "tool_calls", "thinking"))):
+                raise ValueError("Unexpected model load")
 
     async def prepare_dispatch(self):
         await self.verify_runtime()
@@ -91,6 +110,9 @@ class OllamaProvider:
         dispatch = await self.prepare_dispatch()
         return await dispatch(text, max_output)
 
+    def _response_schema(self, text):
+        return Summary.model_json_schema()
+
     async def _generate(self, text, max_output):
         self.upper_bound(text)
         if type(max_output) is not int or not 1 <= max_output <= _OUTPUT:
@@ -98,7 +120,7 @@ class OllamaProvider:
         async with self._client() as client:
             result = await _json(client, "/api/generate", dict(
                 model=self.model, raw=True, stream=False, prompt=text,
-                format=Summary.model_json_schema(), options=dict(num_ctx=_CONTEXT,
+                format=self._response_schema(text), options=self._options(
                     num_predict=max_output, temperature=0, seed=0)))
         if result.get("model") != self.model or result.get("done") is not True:
             raise ValueError("Unconfirmed local completion")

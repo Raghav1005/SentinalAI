@@ -192,7 +192,7 @@ Run `python -m scripts.verify_trial_safety` for the offline
 [trial safety check](docs/phase-4-investigations.md#trial-safety-check).
 It exercises the cached detectors on the holdout and extractive trial
 inputs without sending anything to a provider. The current result is
-REVIEW. Live generation remains disabled.
+REVIEW for the raw baseline. The opt-in incident profile is tested separately.
 
 Run `python -m scripts.verify_detector_separation` to compare the
 [offline classifier formats](docs/phase-4-investigations.md#classifier-separation)
@@ -396,7 +396,9 @@ See [event processing](docs/phase-3-verification.md) for the API and limits.
 [Phase 4 acceptance](docs/phase-4-investigations.md#phase-4-acceptance-status)
 remains open. The [cached safety checks](docs/phase-4-investigations.md#current-results-for-trial-safety-v3)
 pass all six retrieval queries and replay paths. The [offline incident candidate](docs/phase-4-investigations.md#incident-field-candidate)
-passes all 18 foundation cases. Broader classifier checks still require review. Keep generation disabled. See the [model approval and
+passes the foundation, policy, transfer and standalone development probes.
+The [local Qwen drill](docs/phase-4-investigations.md#live-qwen-qualification)
+uses synthetic data only. No application route is enabled. See the [model approval and
 independent review guide](docs/phase-4-approval.md).
 
 See the [acceptance checklist](docs/phase-4-investigations.md#phase-4-acceptance-status)

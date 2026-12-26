@@ -160,3 +160,39 @@ def test_insufficient_context_cannot_dispatch(server, context):
         call(server)
     assert len(server.requests) == 2 and not server.usage.calls
     assert server.limits.total == Usage(0, 0)
+
+
+@pytest.mark.parametrize("change", [{}, {"done_reason": "stop"}, {"response": "text"},
+                                    {"eval_count": 1}, {"thinking": "content"}, {"done": False}])
+def test_preload_requires_empty_load_confirmation(server, change):
+    server.reply = dict(model=MODEL, done=True, done_reason="load", response="")
+    server.reply.update(change)
+    provider = OllamaProvider(MODEL, PIN)
+    if change:
+        with pytest.raises(ValueError):
+            asyncio.run(provider.preload())
+    else:
+        asyncio.run(provider.preload())
+    assert [r.url.path for r in server.requests] == ["/api/tags", "/api/show", "/api/generate"]
+    assert json.loads(server.requests[-1].content) == dict(
+        model=MODEL, stream=False, keep_alive="5m", options=dict(num_ctx=4096))
+
+
+def test_preload_rejects_unverified_model(server):
+    with pytest.raises(ValueError):
+        asyncio.run(OllamaProvider(MODEL, "b" * 64).preload())
+    assert [r.url.path for r in server.requests] == ["/api/tags"]
+
+
+def test_cpu_mode_is_consistent_for_preload_and_dispatch(server):
+    provider = OllamaProvider(MODEL, PIN, cpu_only=True)
+    completion = server.reply
+    server.reply = dict(model=MODEL, done=True, done_reason="load", response="")
+    asyncio.run(provider.preload())
+    server.reply = completion
+    asyncio.run(provider.generate("fixture", 32))
+    payloads = [json.loads(r.content) for r in server.requests if r.url.path == "/api/generate"]
+    assert len(payloads) == 2
+    assert all(p["options"]["num_gpu"] == 0 and p["options"]["num_ctx"] == 4096 for p in payloads)
+    with pytest.raises(ValueError):
+        OllamaProvider(MODEL, PIN, cpu_only=1)
