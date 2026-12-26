@@ -62,3 +62,6 @@ infrastructure/keycloak/jars/
 *.sealed
 .knowledge-inbox/
 .knowledge-quarantine/
+
+# Offline review inputs and held-out labels
+.benchmark/

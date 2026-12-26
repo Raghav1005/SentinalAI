@@ -1,5 +1,18 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Independent benchmark preparation
+
+Verified origin/develop at 48d3a7916ce1c76bcc9636fa34b8d826a1d8fc4c.
+app/evaluation/benchmark.py validates corpus structure, split balance,
+family separation, two review records and resolution of disagreements.
+The retrieval evaluator supports graded nDCG. See the offline benchmark
+preflight in docs/phase-4-investigations.md.
+
+398 tests and 13 subtests passed in 24.72 seconds. All 60 development
+cases passed. Generated test bundles exercise validation only. Independent
+review, a sealed corpus, six-arm comparison, production recovery validation
+and final acceptance remain open.
+
 ## Phase 4 - PostgreSQL recovery rehearsal
 
 Verified origin/develop at bcceb8a352b3602b393b90a27fcedb12758f2dcb.

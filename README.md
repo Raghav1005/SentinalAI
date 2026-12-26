@@ -391,6 +391,10 @@ python -m scripts.verify_events --investigate --https
 python -m scripts.verify_rag
 ~~~
 
+The [offline benchmark preflight](docs/phase-4-investigations.md#offline-benchmark-preflight)
+checks split integrity, reviewer coverage and adjudication before evaluation.
+Keep held-out material under the evaluation custodian's control.
+
 The 60 development cases exercise routing, evidence checks, candidate
 mapping and benign lookalikes. The event harness checks lease recovery and the protected HTTPS workflow
 with simulated empty guidance. The restore drill uses two disposable PostgreSQL

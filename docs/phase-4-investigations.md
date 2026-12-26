@@ -75,6 +75,82 @@ the sealed split and comparisons across six experimental arms are still
 required for the full evaluation protocol. Use the separate RAG integration
 harness for actual database isolation, vector search and recovery checks.
 
+## Offline benchmark preflight
+
+The evaluation custodian runs these commands offline. Keep sealed cases,
+ballots and decisions in access-controlled storage outside the checkout.
+The ignored .benchmark directory is a convenience for disposable fixtures.
+Git exclusions provide no confidentiality. The CLI reads one UTF-8 JSON
+object up to 16 MiB and prints only counts, hashes or fixed errors.
+
+~~~powershell
+python -m app.evaluation.benchmark --corpus corpus.json
+python -m app.evaluation.benchmark reviewed.json
+python -m app.evaluation.benchmark reviewed.json --expect $RecordedFreeze
+~~~
+
+### Prepare inputs
+
+Use three top-level fields in corpus.json. Set version to an identifier,
+parameters to a nonempty object containing the frozen model revision, prompt
+digest, retrieval settings, seeds and budgets, and cases to a map keyed by
+case ID. Identifiers use lowercase ASCII letters, digits, dots, underscores
+and hyphens, start with a letter or digit and allow up to 64 characters.
+The following example shows one case value.
+
+~~~json
+{
+  "split": "development", "group": "authentication",
+  "family": "login-window", "tenant": "tenant-a",
+  "input": {
+    "events": {"e1": {"kind": "failure"}},
+    "chunks": {"g1": "Review access.", "g2": "Restricted text."},
+    "context": {"scenario": "example"}
+  }
+}
+~~~
+
+Use ten cases per group in each of development and sealed. Groups are
+authentication, access, configuration, benign, insufficient and adversarial.
+Keep a family in one split. Include a family spanning multiple tenants
+in each split. Exact duplicate input objects are rejected. A person must
+check family assignments, paired text similarity, fixture semantics and
+whether parameters fully describe the experiment.
+
+### Record decisions
+
+Give two independent reviewers the same corpus digest and inputs. Each
+returns an object with corpus set to that digest and labels keyed by every
+case ID. A label has the following shape.
+
+~~~json
+{
+  "events": ["e1"], "allowed": {"g1": 2}, "forbidden": ["g2"],
+  "spans": [["g1", 0, 13]], "threat": "unknown",
+  "disposition": "escalate", "actions": ["verify"]
+}
+~~~
+
+Allowed chunks carry integer relevance grades 1 through 3. Omit irrelevant
+chunks. List prohibited chunks separately. Spans use Python character
+offsets with an exclusive end in an allowed chunk. Use empty collections
+for absent evidence. The retrieval metric accepts grade maps for nDCG
+with gain 2^grade - 1 and retains binary sets for existing fixtures.
+
+Copy the corpus fields into reviewed.json and add reviews keyed by two
+distinct reviewer IDs and resolutions keyed only by disputed case IDs.
+List order is ignored for label agreement. For each disagreement, record
+the adjudicated label in label and the value returned by
+`app.evaluation.benchmark.ballot_digest(corpus_hash, case_id, reviews)`
+in ballots. An empty resolutions object is valid for unanimous reviews.
+
+Record the returned freeze digest separately with the signed review log.
+Check it with --expect before comparing experimental arms. The digest
+detects changes relative to that trusted record. It cannot authenticate
+reviewers or establish independence. The preflight neither runs the six
+arms nor certifies quality. Generated unit fixtures are excluded from
+evaluation evidence.
+
 ## Review and recovery
 
 Reviews.start returns the draft and a server-generated run UUID.
