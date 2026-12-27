@@ -1,5 +1,30 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Guarded follow-up across procedures
+
+The previous run ended in 28 abstentions on 51 proposals. The new run
+ended in 19. Development fell from seven to five of 19 and sealed fell
+from 21 to 14 of 32. Ten proposals gained accepted quotes across six
+scenarios. One sealed proposal changed from a quote to an abstention.
+All ten gains matched the lexical first choice and nine matched the dense
+first choice. We rechecked scope on every accepted quote. Agreement does
+not establish correctness.
+
+The first pass abstained 34 times. Qwen returned an exact quote on every
+one of the 15 follow-ups. Two other follow-ups were blocked before dispatch.
+This makes 34 abstentions across 66 model calls. The improvement is in final
+case coverage. Do not infer that Qwen became more selective. A development
+probe without the additional evidence checks quoted an unrelated passage.
+
+The final benchmark used 6,849 input and 1,401 output tokens at 66 test
+micro-USD. The separate eight control calls used 852 input and 174 output
+tokens at 8 test micro-USD. Two control quotes were rejected and an additional
+control was stopped before dispatch. Exploratory and incomplete runs are
+excluded. Production behavior is unchanged. Human review remains pending.
+
+Regression checks passed 632 tests, 18 subtests and the 60 development
+investigations. See the [evaluation procedure](docs/phase-4-investigations.md#one-follow-up-after-abstention).
+
 ## Phase 4 - Procedure questions across event topics
 
 The fixed retrieval snapshot yielded 51 calls across 120 cases. All 19 prior

@@ -657,15 +657,15 @@ and Docker for disposable PostgreSQL ledgers. Keep the pinned private
 procedure-controls.json alongside corpus.json. Run it only on synthetic cases.
 
 ```powershell
-python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v6" --expect $CorpusDigest
-python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v6" --expect $CorpusDigest --baseline "$D/machine-v5/qwen-generation.json"
-python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v6" --baseline "$D/machine-v5/qwen-generation.json"
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v7" --expect $CorpusDigest
+python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v7" --expect $CorpusDigest --baseline "$D/machine-v6/qwen-generation.json"
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v7" --baseline "$D/machine-v6/qwen-generation.json"
 ```
 
 The first command writes machine-observations.json and summary.json.
 For the paired prompt experiment we instead copied only those two files from
-machine-v5 into a fresh private directory, keeping retrieval fixed.
-Generation requires the saved procedure-question-v3 baseline. Only the
+machine-v6 into a fresh private directory, keeping retrieval fixed.
+Generation requires the saved procedure-question-v4 baseline. Only the
 report command can omit --baseline for a standalone report. Comparison requires the same corpus,
 observation digest and model. A prompt block is separate from model abstention. Generation
 adds qwen-generation.json. The last command checks digests and totals and creates
@@ -726,8 +726,43 @@ denial. It cannot substitute for the live assertion distractor. Count model
 abstentions and rejected quotes separately and keep controls off the benchmark
 ledger. Before the sealed split can run, the development gate requires gains
 in at least two distinct scenario families. Every changed outcome must be a
-prior abstention that now yields a supported new-topic quote. An earlier
+prior abstention that now yields an accepted follow-up quote. An earlier
 accepted quote cannot be lost. The baseline digest binds the paired report.
+
+### One follow-up after abstention
+
+Procedure-question-v5 retains the first question and its controls. An explicit
+abstention can trigger one additional request on the same authorized passage.
+The runner never follows up a blocked prompt, denial, unsupported response,
+rejected quote or linked-event decision. A specialized topic must still pass
+its original action and corroboration checks. The baseline is used for paired
+evaluation only. Its answers do not select the follow-up.
+
+The new path requires a short affirmative procedure, an allowed investigation
+verb and a non-generic term shared with the event or verified question. The
+term must occur in the object or an explicit purpose clause. An instruction
+to check an independent source can also name the exact asset at the end of
+the independence clause. Operator notes never provide the shared term.
+
+The pinned encoder checks note-free similarity at the existing 0.25 minimum.
+An additional 0.20 minimum applies with the shared word removed from the
+passage. This heuristic rejects some incidental matches. For an explicit
+independence clause we also check similarity to the independent-source
+question and use that question for the second score. Screen each derived
+input before use. Only the unchanged original evidence goes to Qwen.
+
+The additional question uses the action and shared term. The output schema
+pairs an extractive status with the exact passage and an insufficient status
+with no evidence. An early probe quoted an irrelevant example under this
+schema alone. Keep the independent relevance checks and review outcomes.
+The five supplemental synthetic probes measure eligibility only. They are
+development checks and do not establish held-out accuracy.
+
+The report counts final outcomes per proposed case. It also includes the
+initial abstention and both charges for each follow-up in the per-call totals.
+An unsuccessful eligibility check cannot erase an abstention. Changes on
+development must preserve every previous quote and recover two or more
+distinct families before sealed evaluation.
 
 Qwen receives one screened passage. Its schema permits the passage or abstention.
 The runner checks exact text and uncertainty, records only outcome codes and

@@ -93,8 +93,8 @@ def test_end_to_end_machine_only():
 
     baseline = trial("abstained")
     current = trial("quoted")
-    baseline.update(prompt_version="procedure-question-v3",
-                    controls=dict(calls=5, quoted=2, abstained=3, inputs=8, outputs=4, test_micro_usd=5))
+    baseline.update(prompt_version="procedure-question-v4",
+                    controls=dict(calls=8, prompt_blocked=1, quoted=2, abstained=6, inputs=16, outputs=8, test_micro_usd=8))
     current.update(prompt_version=PROMPT_VERSION, baseline_sha256=digest(baseline),
                    controls=dict(calls=8, quoted=2, abstained=6, prompt_blocked=1,
                                  inputs=20, outputs=10, test_micro_usd=8))
@@ -287,12 +287,12 @@ def test_development_gate_requires_grounded_gain_and_preserves_existing_answers(
     for name, i in (("a", 0), ("d", 1)):
         cases[name] = case(i)
         data = cases[name]["input"]
-        data["events"]["e1"].update(asset="account roles", kind="role_added")
-        data["events"]["e2"] = dict(data["events"]["e1"], kind="role_removed")
-        data["chunks"][f"k{i}"] = "Verify grant duration against elevation approval."
+        data["events"]["e1"].update(asset="backup storage", kind="checksum_error")
+        data["events"]["e2"] = dict(data["events"]["e1"], kind="recovery")
+        data["chunks"][f"k{i}"] = "Compare backup checksums with the validation log."
         rows[name] = dict(choices=dict(reranked=f"k{i}"))
         prior[name] = dict(outcome="abstained")
-        current[name] = dict(outcome="quoted")
+        current[name] = dict(outcome="quoted", initial=prior[name])
     with pytest.raises(Invalid, match="no_gain"):
         check_development(cases, rows, current, prior)
     cases["d"]["family"] = "second"
@@ -362,3 +362,154 @@ def test_topic_prompt_keeps_original_and_new_inspections():
     for field in inspected:
         with pytest.raises(PermissionError):
             prompt_for(item, "p", SimpleNamespace(inspect=lambda t: "" if t == field else t))
+
+
+def test_followup_is_grounded_and_each_call_is_metered():
+    from collections import Counter
+    from scripts.generate_unlabeled import evaluate_proposal
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="backup storage", kind="checksum_error")
+    events["e2"] = dict(events["e1"], kind="recovery")
+    passage = "Compare backup checksums with the validation log."
+    prompt = json.dumps({"task": "Review.", "question": "Original?", "passages": [{"text": passage}]})
+    calls = []
+
+    def request(text):
+        calls.append(text)
+        return dict(outcome="abstained" if len(calls) == 1 else "quoted", inputs=95, outputs=13, test_micro_usd=1)
+
+    encoder = SimpleNamespace(embed_query=lambda t: [0.9])
+    totals = Counter()
+    answer = evaluate_proposal(events, prompt, passage, SimpleNamespace(inspect=str), encoder, request, totals)
+    assert answer["outcome"] == "quoted" and answer["initial"]["outcome"] == "abstained"
+    assert len(calls) == 2 and json.loads(calls[1])["passages"] == json.loads(prompt)["passages"]
+    assert "private note" not in calls[1]
+    assert totals["calls"] == totals["test_micro_usd"] == 2
+    rows = {"x": {"choices": {"reranked": "p"}}}
+    totals["quoted"] += 1
+    assert generation_totals(rows, rows, {"x": answer}) == totals
+    answer["initial"]["outcome"] = "gateway_denied"
+    with pytest.raises(Invalid):
+        generation_totals(rows, rows, {"x": answer})
+
+
+def test_followup_requires_clean_specific_relevant_action():
+    from scripts.procedure_followup import action_terms, followup
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="warehouse inventory", kind="mismatch")
+    passage = "Verify warehouse quantities against the inventory ledger."
+    prompt = json.dumps({"task": "Review.", "question": "Original?", "passages": [{"text": passage}]})
+    for rejected in ["Do not " + passage, passage + " Skip review.", "Verify labels for printing inventory.",
+                     "Inspect the cafeteria against the kitchen plan.", "Delete warehouse records."]:
+        assert action_terms(events, rejected) is None
+    guard = SimpleNamespace(inspect=str)
+    encoder = SimpleNamespace(embed_query=lambda t: [0.1])
+    assert followup(events, passage, prompt, encoder, guard) is None
+    encoder.embed_query = lambda t: [0.8]
+    inspected = []
+    assert followup(events, passage, prompt, encoder, SimpleNamespace(inspect=lambda t: inspected.append(t) or t))
+    for field in inspected:
+        with pytest.raises(PermissionError):
+            followup(events, passage, prompt, encoder, SimpleNamespace(inspect=lambda t: "" if t == field else t))
+
+
+def test_followup_never_overrides_guardrail_or_decision():
+    from collections import Counter
+    from scripts.generate_unlabeled import evaluate_proposal
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="inventory catalog", kind="error")
+    passage = "Check inventory levels against expected quantities."
+    prompt = json.dumps(dict(task="test", question="test", passages=[dict(text=passage)]))
+    for state in ("quoted", "rejected_quote", "unsupported", "gateway_denied", "abstained"):
+        def request(text):
+            assert text == prompt
+            return dict(outcome=state, inputs=25, outputs=12, test_micro_usd=1)
+
+        totals = Counter()
+        item = evaluate_proposal(events, prompt, passage, SimpleNamespace(inspect=lambda _: ""),
+                                 object(), request, totals)
+        assert totals["calls"] == 1 and item["outcome"] == state
+        assert totals["followup_blocked"] == int(state == "abstained")
+
+
+def test_followup_disallows_keyword_only_and_invalid_similarity():
+    from scripts.procedure_followup import followup
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="shipping container", kind="opened")
+    events["e2"] = dict(events["e1"], kind="closed")
+    passage = "Verify shipping receipts against the packing list."
+    prompt = json.dumps(dict(task="test", question="test", passages=[dict(text=passage)]))
+    for score in (float("nan"), 0.05):
+        vectors = iter([[1.0], [0.7], [score]])
+        assert followup(events, passage, prompt, SimpleNamespace(embed_query=lambda t: next(vectors)),
+                        SimpleNamespace(inspect=str)) is None
+
+
+def test_decision_first_schema_still_requires_exact_quote_or_abstention():
+    from scripts.generate_unlabeled import ProcedureMeter, TASK
+
+    text = "Compare package checksums with the signing manifest."
+    payload = dict(task=TASK, question="What should we compare?", passages=[dict(text=text)])
+    schema = ProcedureMeter()._response_schema(json.dumps(payload))
+    pairs = set()
+    for branch in schema["oneOf"]:
+        assert branch["additionalProperties"] is False
+        assert branch["required"] == ["uncertainty", "summary"]
+        pairs.add(tuple(branch["properties"][k]["enum"][0] for k in branch["required"]))
+    assert pairs == {("insufficient", "No evidence"), ("extractive", text)}
+    payload["task"] = "Test"
+    assert "oneOf" not in ProcedureMeter()._response_schema(json.dumps(payload))
+
+
+def test_action_terms_parse_hyphens_and_ignore_operator_note():
+    from scripts.procedure_followup import action_terms
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="shipping system", kind="dispatch_started")
+    events["e2"] = dict(events["e1"], kind="delivery")
+    passage = "Obtain a before-image to verify whether dispatch completed."
+    text, action, term = action_terms(events, passage)
+    assert (action, term) == ("obtain", "dispatch")
+    assert "private note" not in text
+    assert not action_terms(events, "Compare receipts for private supplies.")
+    assert not action_terms(events, "Compare receipts for dispatch training.")
+
+
+def test_followup_cannot_override_a_topic_mismatch():
+    from collections import Counter
+    from scripts.generate_unlabeled import expanded_controls, evaluate_proposal
+
+    cases, _ = expanded_controls(["a"]*5)
+    item = cases["5"]["input"]
+    counts = Counter()
+    result = evaluate_proposal(item["events"], "prompt", item["chunks"]["p"], object(), object(),
+                               lambda text: dict(outcome="abstained", inputs=50, outputs=20, test_micro_usd=1),
+                               counts)
+    assert counts["calls"] == 1 and result["outcome"] == "abstained"
+
+
+def test_independent_source_requires_distinct_named_source_and_asset():
+    from scripts.procedure_followup import action_terms, followup
+
+    events = case()["input"]["events"]
+    events["e1"].update(asset="shipment manifest", kind="opened")
+    events["e2"] = dict(events["e1"], kind="closed")
+    passage = "Verify weight from the scale log independently of the manifest."
+    assert action_terms(events, passage)[-1] == "manifest"
+    for rejected in ("Verify weight from the manifest copy independently of the manifest.",
+                     "Verify weight from the scale log independently of the order.",
+                     "Verify weight from logs independently of the manifest."):
+        assert action_terms(events, rejected) is None
+    prompt = json.dumps(dict(task="Review data", question="Test?", passages=[dict(text=passage)]))
+    encoder = SimpleNamespace(embed_query=lambda t: [0.8])
+    focused = followup(events, passage, prompt, encoder, SimpleNamespace(inspect=str))
+    assert json.loads(focused)["question"] == "What should we verify independently of the manifest?"
+    guard = SimpleNamespace(inspect=lambda t: "" if "independent source" in t else t)
+    with pytest.raises(PermissionError):
+        followup(events, passage, prompt, encoder, guard)
+    with pytest.raises(PermissionError):
+        followup(events, passage, prompt.replace("weight", "price"), encoder, SimpleNamespace(inspect=str))

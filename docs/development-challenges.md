@@ -519,6 +519,25 @@ that as a correct model refusal would hide a gap in testing. We retained it
 as a guard control and added another example for the same topic that must
 reach Qwen. Independent human review is still needed to assess relevance.
 
+## Phase 4 - Asking a bounded follow-up across topics
+
+A topic-by-topic approach left some relevant-looking procedures unanswered.
+Changing word order alone was unreliable. Asking for a relevance decision
+first helped quotation but the model also copied a distracting procedure.
+We limited the extra call to cases with independent lexical and semantic
+support. The second score removes the shared term to test how much context
+remains. This gives one rule that can be tested across different assets.
+
+The first regression run caught a parser splitting a hyphenated word and a
+guard block on an artificial string of event keywords. We now recognize
+whole connective words and inspect the canonical audit sentence without
+operator comments. Repeated runs also lost previously accepted quotations.
+The development gate kept the sealed split closed until previous answers
+were preserved. A source comparison must identify a distinct source and
+preserve the independence relation in the question. The runner charges
+and reports each call, including the first abstention. Human judgments of
+actual relevance remain outstanding.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

@@ -44,10 +44,22 @@ def generation_totals(cases, rows, generated):
             check(set(result) == {"outcome"}, "unexpected_usage")
             continue
         check(outcome in ("abstained", "quoted", "unsupported", "gateway_denied", "rejected_quote"), "outcome")
-        i, o = result["inputs"], result["outputs"]
-        check(type(i) is type(o) is int and i > 0 and o > 0 and
-              result["test_micro_usd"] == (i + 10*o + 999)//1000, "cost")
-        totals.update(calls=1, inputs=i, outputs=o, test_micro_usd=result["test_micro_usd"])
+        attempts = [result]
+        if "initial" in result:
+            initial = result["initial"]
+            check(initial["outcome"] == "abstained" and
+                  set(initial) == {"inputs", "outputs", "test_micro_usd", "outcome"}, "first_attempt")
+            attempts.append(initial)
+            totals["followups"] += 1
+        if "followup_blocked" in result:
+            check(len(attempts) == 1 and outcome == "abstained" and result["followup_blocked"] is True,
+                  "blocked_followup")
+            totals["followup_blocked"] += 1
+        for attempt in attempts:
+            i, o = attempt["inputs"], attempt["outputs"]
+            check(type(i) is type(o) is int and i > 0 and o > 0 and
+                  attempt["test_micro_usd"] == (i + 10*o + 999)//1000, "cost")
+            totals.update(calls=1, inputs=i, outputs=o, test_micro_usd=attempt["test_micro_usd"])
     return totals
 
 
@@ -58,8 +70,8 @@ def comparison(cases, rows, baseline, current):
     new = len(gains)
     families = len({cases[k]["family"] for k in gains})
     lost = sum(baseline[k]["outcome"] == "quoted" and current[k]["outcome"] == "abstained" for k in cases)
-    return [f"Prior run had {previous['abstained']} abstentions in {previous['calls']} calls. "
-            f"Current run had {latest['abstained']} in {latest['calls']}. "
+    return [f"Prior run had {previous['abstained']} abstentions in {previous['calls'] - previous['followups']} cases. "
+            f"Current run had {latest['abstained']} in {latest['calls'] - latest['followups']}. "
             f"{new} changed from abstention to quote across {families} distinct scenarios. "
             f"{lost} changed from quote to abstention.", ""]
 
@@ -86,9 +98,9 @@ def report(corpus, summary, observations, generation=None, baseline=None):
         from scripts.generate_unlabeled import PROMPT_VERSION
         controls = generation["controls"]
         version = generation["prompt_version"]
-        check(version in ("procedure-question-v2", "procedure-question-v3", PROMPT_VERSION), "prompt_version")
-        expected = {"procedure-question-v2": 4, "procedure-question-v3": 5, PROMPT_VERSION: 8}[version]
-        blocked = int(version == PROMPT_VERSION)
+        check(version in ("procedure-question-v2", "procedure-question-v3", "procedure-question-v4", PROMPT_VERSION), "prompt_version")
+        expected = {"procedure-question-v2": 4, "procedure-question-v3": 5, "procedure-question-v4": 8, PROMPT_VERSION: 8}[version]
+        blocked = int(version in ("procedure-question-v4", PROMPT_VERSION))
         check(controls.get("prompt_blocked", 0) == blocked and
               controls["calls"] == expected and controls["quoted"] == 2 and
               controls["abstained"] + controls.get("rejected_quote", 0) == expected-2 and
@@ -100,9 +112,10 @@ def report(corpus, summary, observations, generation=None, baseline=None):
     if baseline is not None:
         check(generation is not None and "prompt_version" in generation and
               ((generation["prompt_version"] == "procedure-question-v2" and "prompt_version" not in baseline)
-               or (generation["prompt_version"] in ("procedure-question-v3", PROMPT_VERSION) and
+               or (generation["prompt_version"] in ("procedure-question-v3", "procedure-question-v4", PROMPT_VERSION) and
                    baseline.get("prompt_version") == {
-                       "procedure-question-v3": "procedure-question-v2", PROMPT_VERSION: "procedure-question-v3"
+                       "procedure-question-v3": "procedure-question-v2", "procedure-question-v4": "procedure-question-v3",
+                       PROMPT_VERSION: "procedure-question-v4"
                    }[generation["prompt_version"]] and
                    generation["baseline_sha256"] == digest(baseline))), "baseline")
         report(corpus, summary, observations, baseline)
@@ -140,14 +153,32 @@ def report(corpus, summary, observations, generation=None, baseline=None):
             g = generation_totals(cases, rows, generation["rows"])
             if split != "combined":
                 check(g == Counter(generation["splits"][split]), "generation_totals")
-            lines.extend([f"Qwen received {g['calls']} requests. {g['no_proposal']} cases had no proposal "
+            lines.extend([f"Qwen received {g['calls']} requests including {g['followups']} follow-ups. "
+                          f"{g['followup_blocked']} follow-ups were blocked. {g['no_proposal']} cases had no proposal "
                           f"and {g['prompt_blocked']} failed prompt screening.", "",
                           f"- Accepted quotes {g['quoted']}, rejected quotes {g['rejected_quote']}, abstentions {g['abstained']}, unsupported "
                           f"responses {g['unsupported']}, gateway denials {g['gateway_denied']}.",
                           f"- Reconciled {g['inputs']} input and {g['outputs']} output tokens. "
                           f"Test cost was {g['test_micro_usd']} micro-USD at synthetic rates.", ""])
+            if "transfer" in generation:
+                first = Counter(generation["rows"][k].get("initial", generation["rows"][k])["outcome"]
+                                for k in cases)
+                successful = sum("initial" in generation["rows"][k] and
+                                 generation["rows"][k]["outcome"] == "quoted" for k in cases)
+                lines.extend([f"First pass had {first['abstained']} abstentions. "
+                              f"{successful} follow-ups produced accepted quotes. "
+                              f"Counting every model response, {g['abstained'] + g['followups']} "
+                              f"of {g['calls']} were abstentions.", ""])
             if baseline is not None:
                 lines.extend(comparison(cases, rows, baseline["rows"], generation["rows"]))
+    if generation is not None and "transfer" in generation:
+        test = generation["transfer"]
+        check(test["negatives"] == 3 and test["negative_passed"] == 0 and test["positives"] == 2
+              and 0 <= test["eligible"] <= 2 and 0 <= test["guard_blocks"] <= 5, "transfer_counts")
+        lines.extend(["## Follow-up screening", "",
+                      f"Separate synthetic checks admitted {test['eligible']} of two relevant examples "
+                      f"and none of three distractors. {test['guard_blocks']} inputs were blocked. "
+                      "These measure eligibility only. They do not establish model accuracy.", ""])
     return "\n".join(lines)
 
 
