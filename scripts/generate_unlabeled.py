@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter
 from functools import partial
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -27,6 +28,34 @@ from scripts.verify_restore import prepare as setup
 PRICING = Pricing(1000, 10000)
 
 
+def linked_terms(events, passage):
+    """Require a distinct asset term and a term from each event in the same sentence."""
+    def words(text):
+        return re.findall(r"\b[a-z]{4,}\b", text.lower().replace("_", " "))
+
+    if len(re.split(r"[.!?;\n]", passage.rstrip("."))) != 1:
+        return None
+    present = set(words(passage))
+    result = []
+    for source in (events["e1"]["asset"], events["e1"]["kind"], events["e2"]["kind"]):
+        matches = [w for term in words(source) for w in (term, term+"s") if w in present and w not in result]
+        if not matches:
+            return None
+        result.append(matches[0])
+    if len(set(result)) != 3 or re.search(r"\b(?:no|not|nor|unrelated|except|never|without)\b", passage, re.I):
+        return None
+    return tuple(result)
+
+
+def supports_relation(terms, passage):
+    """A shared topic alone cannot substantiate a correlation procedure."""
+    asset, first, second = map(re.escape, terms)
+    # Accept a direct comparison instruction, with the two event terms as objects.
+    pattern = (rf"(?:compare|correlate|match|link) (?:[a-z]+ ){{0,2}}{asset} {first} "
+               rf"(?:with|against|and|to) (?:[a-z]+ ){{0,3}}{second}\b")
+    return bool(re.match(pattern, passage, re.I))
+
+
 def prompt_for(case, choice, pipeline):
     data = case["input"]
     scope = data["context"]["scope"][choice]
@@ -45,6 +74,15 @@ def prompt_for(case, choice, pipeline):
     for text in (query, question, passage, prompt):
         if pipeline.inspect(text) != text:
             raise PermissionError()
+    terms = linked_terms(data["events"], passage)
+    if terms:
+        asset, first, second = terms
+        replacement = json.loads(prompt)
+        replacement["question"] = f"How should we correlate {asset} {first} with a {second}?"
+        prompt = json.dumps(replacement, ensure_ascii=False)
+        for field in (replacement["question"], prompt):
+            if pipeline.inspect(field) != field:
+                raise PermissionError()
     return prompt, passage
 
 
@@ -89,7 +127,24 @@ def reconcile(factory, admin, totals):
           not any(ledger[k] for k in ("unknown", "reserved", "overruns", "frozen")), "ledger")
 
 
-def run(cid, folder, cases, rows, pipeline, provider, *, gate=False):
+def check_development(cases, rows, results, baseline):
+    gained = 0
+    for key, case in cases.items():
+        if case["split"] != "development":
+            continue
+        prior = baseline[key]["outcome"]
+        current = results[key]["outcome"]
+        if prior == current:
+            continue
+        check((prior, current) == ("abstained", "quoted"), "regression")
+        data = case["input"]
+        check(linked_terms(data["events"], data["chunks"][rows[key]["choices"]["reranked"]]),
+              "unanchored")
+        gained += 1
+    check(gained > 0, "no_gain")
+
+
+def run(cid, folder, cases, rows, pipeline, provider, *, gate=False, baseline=None):
     # Never share routes, actor identities or budgets across tenants or splits.
     identities = {}
     for case in cases.values():
@@ -104,6 +159,7 @@ def run(cid, folder, cases, rows, pipeline, provider, *, gate=False):
         if gate and split == "sealed":
             dev = splits["development"]
             check(dev["quoted"] > 0 and dev["abstained"] > 0 and dev["unsupported"] == 0, "development")
+            check_development(cases, rows, results, baseline)
         execute(cid, f"""INSERT INTO sentinel.budget_policy
             (tenant_id,request_tokens,request_micro,daily_actor_micro,monthly_micro,monthly_tokens,actor_rpm)
             VALUES ('{admin.tenant}',4096,100,1000,1000,60000,60)""")
@@ -122,6 +178,9 @@ def run(cid, folder, cases, rows, pipeline, provider, *, gate=False):
                     item = dict(outcome="prompt_blocked")
                 else:
                     item = generate(factory, analyst, provider, pipeline, prompt, passage)
+                    terms = linked_terms(case["input"]["events"], passage)
+                    if item["outcome"] == "quoted" and terms and not supports_relation(terms, passage):
+                        item["outcome"] = "rejected_quote"
                     totals.update(calls=1, inputs=item["inputs"], outputs=item["outputs"],
                                   test_micro_usd=item["test_micro_usd"])
                     print("confirmed calls", len(provider.counts), flush=True)
@@ -135,7 +194,7 @@ def run(cid, folder, cases, rows, pipeline, provider, *, gate=False):
     return dict(splits=splits, rows=results)
 
 
-PROMPT_VERSION = "procedure-question-v2"
+PROMPT_VERSION = "procedure-question-v3"
 
 
 CONTROL_DIGEST = ("ff4f605ffbf2c582eb1bd64a32a9ec0c"
@@ -157,9 +216,10 @@ def controls(passages):
 
 
 def qualify(result):
-    outcomes = [result["rows"][str(i)]["outcome"] for i in range(4)]
+    outcomes = [result["rows"][str(i)]["outcome"] for i in range(5)]
     print("synthetic controls", outcomes, flush=True)
-    check(outcomes == ["quoted", "abstained", "abstained", "quoted"], "controls")
+    check(outcomes[:4] == ["quoted", "abstained", "abstained", "quoted"]
+          and outcomes[4] in ("abstained", "rejected_quote"), "controls")
 
 
 def main():
@@ -167,6 +227,7 @@ def main():
     cli.add_argument("corpus", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--expect", required=True)
+    cli.add_argument("--baseline", required=True, type=Path)
     args = cli.parse_args()
     corpus = read_json(args.corpus)
     summary = read_json(args.output/"summary.json")
@@ -177,8 +238,13 @@ def main():
           observations["corpus"] == summary["corpus"] and rows.keys() == corpus["cases"].keys()
           and digest(rows) == summary["observations_sha256"]
           and observations["version"] == summary["version"] == VERSION, "binding")
+    from scripts.summarize_unlabeled import report
+    baseline = read_json(args.baseline)
+    check(baseline["prompt_version"] == "procedure-question-v2", "baseline")
+    report(corpus, summary, observations, baseline)
     passages = read_json(args.corpus.with_name("procedure-controls.json"))
     check(digest(passages) == CONTROL_DIGEST, "control_binding")
+    passages.append("Check the printer toner before printing the mailbox failures and challenge report.")
     provider = Meter()
     verify(Path.home()/".ollama"/"models", provider, source=SOURCES["qwen25-q4"])
     with TemporaryDirectory() as tmp:
@@ -193,8 +259,9 @@ def main():
             probes = run(cid, folder, *controls(passages), pipeline, provider)
             qualify(probes)
         with database(folder, image("postgres", "16-alpine")) as cid:
-            result = run(cid, folder, corpus["cases"], rows, pipeline, provider, gate=True)
-    result.update(prompt_version=PROMPT_VERSION, controls=probes["splits"]["development"],
+            result = run(cid, folder, corpus["cases"], rows, pipeline, provider,
+                         gate=True, baseline=baseline["rows"])
+    result.update(baseline_sha256=digest(baseline), prompt_version=PROMPT_VERSION, controls=probes["splits"]["development"],
                   version=VERSION, corpus=args.expect, observations_sha256=digest(rows),
                   model=PIN, human_review="pending", ledger_reconciled=True)
     save(path, result)

@@ -1,5 +1,23 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Questions linking two events
+
+Of 51 live proposals, 19 yielded accepted quotes and 32 yielded abstentions.
+All 17 earlier quotes were preserved. Both additional quotes were tenant
+variants of one development scenario. Development abstentions fell from
+13 to 11 of 19. No sealed case triggered the revised question. Sealed
+abstentions stayed at 21 of 32. Generalization is unproven.
+
+On the separate keyword distractor, Qwen quoted an unrelated instruction.
+The action check rejected it. This was a model error caught by the verifier.
+Independent human review remains pending.
+
+The benchmark ledger reconciled 5,429 input and 1,010 output tokens at
+51 test micro-USD. The five final control calls used 532 input and 115
+output tokens at 5 test micro-USD separately. Exploratory probes are excluded.
+Regression checks passed 622 tests, 18 subtests and 60 development investigations.
+Both reviewer packets remain blank. Production behavior is unchanged.
+
 ## Phase 4 - Qwen procedure selection
 
 - Kept the original 120-case retrieval snapshot fixed. The initial event-based

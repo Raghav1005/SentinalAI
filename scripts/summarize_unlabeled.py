@@ -43,7 +43,7 @@ def generation_totals(cases, rows, generated):
         if outcome in ("no_proposal", "prompt_blocked"):
             check(set(result) == {"outcome"}, "unexpected_usage")
             continue
-        check(outcome in ("abstained", "quoted", "unsupported", "gateway_denied"), "outcome")
+        check(outcome in ("abstained", "quoted", "unsupported", "gateway_denied", "rejected_quote"), "outcome")
         i, o = result["inputs"], result["outputs"]
         check(type(i) is type(o) is int and i > 0 and o > 0 and
               result["test_micro_usd"] == (i + 10*o + 999)//1000, "cost")
@@ -82,14 +82,22 @@ def report(corpus, summary, observations, generation=None, baseline=None):
     if generation is not None and "prompt_version" in generation:
         from scripts.generate_unlabeled import PROMPT_VERSION
         controls = generation["controls"]
-        check(generation["prompt_version"] == PROMPT_VERSION and controls["calls"] == 4 and
-              controls["quoted"] == controls["abstained"] == 2, "control_counts")
-        lines.extend([f"Prompt {PROMPT_VERSION} passed four synthetic controls. Their "
+        version = generation["prompt_version"]
+        check(version in ("procedure-question-v2", PROMPT_VERSION), "prompt_version")
+        expected = 5 if version == PROMPT_VERSION else 4
+        check(controls["calls"] == expected and controls["quoted"] == 2 and
+              controls["abstained"] + controls.get("rejected_quote", 0) == expected-2 and
+              controls.get("rejected_quote", 0) <= expected-4, "control_counts")
+        lines.extend([f"Prompt {version} passed {expected} synthetic controls. "
+                      f"The verifier rejected {controls.get('rejected_quote', 0)} control quotes. Their "
                       f"{controls['inputs']} input and {controls['outputs']} output tokens "
                       f"({controls['test_micro_usd']} test micro-USD) are separate from benchmark totals.", ""])
     if baseline is not None:
         check(generation is not None and "prompt_version" in generation and
-              "prompt_version" not in baseline, "baseline")
+              ((generation["prompt_version"] == "procedure-question-v2" and "prompt_version" not in baseline)
+               or (generation["prompt_version"] == PROMPT_VERSION and
+                   baseline.get("prompt_version") == "procedure-question-v2" and
+                   generation["baseline_sha256"] == digest(baseline))), "baseline")
         report(corpus, summary, observations, baseline)
     overall = Counter()
     for split in (*SPLITS, "combined"):
@@ -127,7 +135,7 @@ def report(corpus, summary, observations, generation=None, baseline=None):
                 check(g == Counter(generation["splits"][split]), "generation_totals")
             lines.extend([f"Qwen received {g['calls']} requests. {g['no_proposal']} cases had no proposal "
                           f"and {g['prompt_blocked']} failed prompt screening.", "",
-                          f"- Exact quotes {g['quoted']}, abstentions {g['abstained']}, unsupported "
+                          f"- Accepted quotes {g['quoted']}, rejected quotes {g['rejected_quote']}, abstentions {g['abstained']}, unsupported "
                           f"responses {g['unsupported']}, gateway denials {g['gateway_denied']}.",
                           f"- Reconciled {g['inputs']} input and {g['outputs']} output tokens. "
                           f"Test cost was {g['test_micro_usd']} micro-USD at synthetic rates.", ""])

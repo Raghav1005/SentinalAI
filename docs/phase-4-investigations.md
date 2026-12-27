@@ -657,15 +657,16 @@ and Docker for disposable PostgreSQL ledgers. Keep the pinned private
 procedure-controls.json alongside corpus.json. Run it only on synthetic cases.
 
 ```powershell
-python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v4" --expect $CorpusDigest
-python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v4" --expect $CorpusDigest
-python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v4" --baseline "$D/machine-v2/qwen-generation.json"
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v5" --expect $CorpusDigest
+python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v5" --expect $CorpusDigest --baseline "$D/machine-v4/qwen-generation.json"
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v5" --baseline "$D/machine-v4/qwen-generation.json"
 ```
 
 The first command writes machine-observations.json and summary.json.
 For the paired prompt experiment we instead copied only those two files from
-machine-v2 into a fresh private directory, keeping retrieval fixed. Omit
---baseline for a standalone report. Comparison requires the same corpus,
+machine-v4 into a fresh private directory, keeping retrieval fixed.
+Generation requires the saved procedure-question-v2 baseline. Only the
+report command can omit --baseline for a standalone report. Comparison requires the same corpus,
 observation digest and model. A prompt block is separate from model abstention. Generation
 adds qwen-generation.json. The last command checks digests and totals and creates
 evaluation-report.md without inference. Keep these files away from reviewers.
@@ -686,17 +687,31 @@ adds a separate relevance check. These are heuristic cutoffs frozen before
 the rerun. Production search is unchanged. The reranker proposed 19 of 43
 scored development cases and 32 of 44 scored sealed cases.
 
-The procedure-question-v2 probe asks which checks the passage recommends for
+The procedure-question-v2 baseline asks which checks the passage recommends for
 the affected asset. Retrieval still uses event kinds and the note. Guardrails
 inspect the original query, the asset question, the proposed passage and the
 complete serialized prompt. An unsafe original query still stops dispatch.
 The operator note is excluded from the model question.
 
-Before benchmark generation, four development controls must produce exact
-quotes on two related checks and abstentions on unrelated and generic advice.
-Control calls have their own temporary ledger. Before sealed generation the
-development run must include both a quote and an abstention and no unsupported
-output. This catches constant responses without treating coverage as accuracy.
+The procedure-question-v3 experiment keeps the baseline prompt unless a
+single sentence includes distinct terms for the asset and both event kinds.
+The matcher uses whole words of four or more letters, allows a trailing s
+and skips explicit negations. When these checks pass it asks how to correlate
+the events. Both the original prompt and the revised question and envelope
+must pass inspection. No blocked prompt is retried.
+
+The verifier checks an exact quote from that branch for a comparison verb
+and the linked terms in order. A model quote about a different action counts
+as a rejected quote, separately from abstentions. The rule is narrow and may
+miss valid paraphrases. It cannot establish semantic relevance.
+
+Before generation, the two positive controls must yield exact quotations and
+the unrelated and generic controls must yield abstentions. A fifth control
+mentions the asset and both events in an unrelated procedure. A quote on this
+control must be rejected. Control calls have their own ledger. The development
+gate checks that every change is an abstention converted to an accepted quote
+on a linked case and requires at least one such gain. It evaluates no sealed
+outcomes. Keep the previous run private for paired reporting.
 
 Qwen receives one screened passage. Its schema permits the passage or abstention.
 The runner checks exact text and uncertainty, records only outcome codes and

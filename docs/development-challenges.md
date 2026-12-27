@@ -490,6 +490,21 @@ the chosen procedure applies to every detail. Positive and negative controls
 catch constant behavior, and matching the retrieval snapshot isolates prompt
 changes from ranking changes. Independent review still determines relevance.
 
+## Phase 4 - Incidental keyword overlap
+
+The asset question overlooked a procedure that related two recorded events.
+A more specific question recovered the passage on a development probe, but
+the model also quoted an unrelated instruction containing the same terms
+during a repeated control. A keyword match alone was unreliable.
+
+We kept screening the original inputs and added screening for the revised
+question. The new branch requires distinct terms from both events and the
+asset, then verifies the returned instruction actually starts with a
+comparison action and refers to those terms in order. We log a rejected
+quote separately so the model error stays visible. A paired development
+gate protects previous answers and keeps the retrieval snapshot fixed.
+This is a structural check. Human judgments about relevance remain pending.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

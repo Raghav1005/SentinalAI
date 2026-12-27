@@ -93,12 +93,18 @@ def test_end_to_end_machine_only():
 
     baseline = trial("abstained")
     current = trial("quoted")
-    current.update(prompt_version=PROMPT_VERSION, controls=dict(calls=4, quoted=2, abstained=2,
-                                                               inputs=10, outputs=5, test_micro_usd=4))
+    baseline.update(prompt_version="procedure-question-v2",
+                    controls=dict(calls=4, quoted=2, abstained=2, inputs=8, outputs=4, test_micro_usd=4))
+    current.update(prompt_version=PROMPT_VERSION, baseline_sha256=digest(baseline),
+                   controls=dict(calls=5, quoted=2, abstained=3,
+                                 inputs=10, outputs=5, test_micro_usd=5))
     result = report(corpus, summary, observations, current, baseline)
     assert "120 changed from abstention to quote" in result
     assert "private note" not in result
     baseline["observations_sha256"] = "wrong"
+    with pytest.raises(Invalid, match="baseline"):
+        report(corpus, summary, observations, current, baseline)
+    current["baseline_sha256"] = digest(baseline)
     with pytest.raises(Invalid, match="generation_binding"):
         report(corpus, summary, observations, current, baseline)
     current["controls"]["abstained"] = 0
@@ -223,12 +229,84 @@ def test_unconfirmed_generation_stops_run(monkeypatch):
 def test_procedure_controls_reject_both_constant_strategies():
     from scripts.generate_unlabeled import controls, qualify
 
-    cases, rows = controls(['a', 'b', 'c', 'd'])
-    assert set(cases) == set(rows) and len(cases) == 4
+    cases, rows = controls(['a', 'b', 'c', 'd', 'e'])
+    assert set(cases) == set(rows) and len(cases) == 5
     assert all(c["split"] == "development" for c in cases.values())
-    outcomes = ("quoted", "abstained", "abstained", "quoted")
+    outcomes = ("quoted", "abstained", "abstained", "quoted", "abstained")
     result = {"rows": {str(i): {"outcome": name} for i, name in enumerate(outcomes)}}
+    qualify(result)
+    result["rows"]["4"]["outcome"] = "quoted"
+    with pytest.raises(Invalid, match="controls"):
+        qualify(result)
+    result["rows"]["4"]["outcome"] = "rejected_quote"
     qualify(result)
     for outcome in ("quoted", "abstained", "prompt_blocked", "unsupported"):
         with pytest.raises(Invalid, match="controls"):
             qualify({"rows": {key: {"outcome": outcome} for key in rows}})
+
+
+def test_linked_question_inspects_original_and_replacement():
+    from scripts.generate_unlabeled import linked_terms
+
+    item = case()
+    data = item["input"]
+    events = data["events"]
+    events["e2"] = dict(events["e1"], kind="timeout")
+    passage = "Compare server logins with the timeout."
+    data["chunks"]["k0"] = passage
+    assert linked_terms(events, passage) == ("server", "logins", "timeout")
+    for rejected in ("Server logins.", "Compare logins with timeout.", "Server login. Timeout.",
+                     "Do not compare server login with timeout.", "Server login with timeoutsAndMore."):
+        assert linked_terms(events, rejected) is None
+    inspected = []
+    guard = SimpleNamespace(inspect=lambda t: inspected.append(t) or t)
+    prompt, quote = prompt_for(item, "k0", guard)
+    assert quote == passage and len(inspected) == 6 and inspected[-1] == prompt
+    assert json.loads(prompt)["question"] == "How should we correlate server logins with a timeout?"
+    assert "private note" not in prompt and "private note" in inspected[0]
+    for field in inspected:
+        with pytest.raises(PermissionError):
+            prompt_for(item, "k0", SimpleNamespace(inspect=lambda t: "changed" if field == t else t))
+
+
+def test_development_gate_requires_grounded_gain_and_preserves_existing_answers():
+    from scripts.generate_unlabeled import check_development
+
+    cases = {"a": case(), "b": case(1), "c": case(60)}
+    rows = {"a": dict(choices={"reranked": "k0"})}
+    prior = {"a": dict(outcome="abstained"), "b": dict(outcome="quoted")}
+    with pytest.raises(Invalid, match="no_gain"):
+        check_development(cases, rows, prior, prior)
+    current = dict(prior, a=dict(outcome="quoted"))
+    with pytest.raises(Invalid, match="unanchored"):
+        check_development(cases, rows, current, prior)
+    data = cases["a"]["input"]
+    data["events"]["e2"] = dict(data["events"]["e1"], kind="timeout")
+    data["chunks"]["k0"] = "Compare server login with timeout."
+    check_development(cases, rows, current, prior)
+    current["b"] = dict(outcome="abstained")
+    with pytest.raises(Invalid, match="regression"):
+        check_development(cases, rows, current, prior)
+
+
+def test_incidental_match_fails_relation_check():
+    from scripts.generate_unlabeled import linked_terms, supports_relation
+
+    events = dict(e1=dict(asset="backup server", kind="error"), e2=dict(kind="restart"))
+    for passage, allowed in [
+        ("Compare repeated server errors with the latest restart.", True),
+        ("Correlate backup errors against restart records.", True),
+        ("Check paper before printing the backup errors and restart log.", False),
+        ("Compare paper usage before printing the backup errors and restart log.", False),
+        ("Compare server errors without a restart.", False),
+    ]:
+        terms = linked_terms(events, passage)
+        assert bool(terms and supports_relation(terms, passage)) == allowed
+
+
+def test_rejected_quote_is_accounted_separately():
+    generated = {"a": dict(outcome="rejected_quote", inputs=100, outputs=15, test_micro_usd=1)}
+    rows = {"a": dict(choices=dict(reranked="k0"))}
+    totals = generation_totals(rows, rows, generated)
+    assert totals["abstained"] == totals["quoted"] == 0
+    assert totals["rejected_quote"] == totals["calls"] == totals["test_micro_usd"] == 1
