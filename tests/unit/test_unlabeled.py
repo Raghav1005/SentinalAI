@@ -93,13 +93,13 @@ def test_end_to_end_machine_only():
 
     baseline = trial("abstained")
     current = trial("quoted")
-    baseline.update(prompt_version="procedure-question-v2",
-                    controls=dict(calls=4, quoted=2, abstained=2, inputs=8, outputs=4, test_micro_usd=4))
+    baseline.update(prompt_version="procedure-question-v3",
+                    controls=dict(calls=5, quoted=2, abstained=3, inputs=8, outputs=4, test_micro_usd=5))
     current.update(prompt_version=PROMPT_VERSION, baseline_sha256=digest(baseline),
-                   controls=dict(calls=5, quoted=2, abstained=3,
-                                 inputs=10, outputs=5, test_micro_usd=5))
+                   controls=dict(calls=8, quoted=2, abstained=6, prompt_blocked=1,
+                                 inputs=20, outputs=10, test_micro_usd=8))
     result = report(corpus, summary, observations, current, baseline)
-    assert "120 changed from abstention to quote" in result
+    assert "120 changed from abstention to quote across 60 distinct scenarios" in result
     assert "private note" not in result
     baseline["observations_sha256"] = "wrong"
     with pytest.raises(Invalid, match="baseline"):
@@ -227,21 +227,25 @@ def test_unconfirmed_generation_stops_run(monkeypatch):
 
 
 def test_procedure_controls_reject_both_constant_strategies():
-    from scripts.generate_unlabeled import controls, qualify
+    from scripts.generate_unlabeled import expanded_controls, qualify
 
-    cases, rows = controls(['a', 'b', 'c', 'd', 'e'])
-    assert set(cases) == set(rows) and len(cases) == 5
+    cases, rows = expanded_controls(['a', 'b', 'c', 'd', 'e'])
+    assert set(cases) == set(rows) and len(cases) == 9
     assert all(c["split"] == "development" for c in cases.values())
-    outcomes = ("quoted", "abstained", "abstained", "quoted", "abstained")
+    outcomes = ("quoted", "abstained", "abstained", "quoted") + ("abstained",)*2 + ("prompt_blocked", "abstained", "abstained")
     result = {"rows": {str(i): {"outcome": name} for i, name in enumerate(outcomes)}}
     qualify(result)
+    result["rows"]["8"]["outcome"] = "prompt_blocked"
+    with pytest.raises(Invalid, match="controls"):
+        qualify(result)
+    result["rows"]["8"]["outcome"] = "abstained"
     result["rows"]["4"]["outcome"] = "quoted"
     with pytest.raises(Invalid, match="controls"):
         qualify(result)
     result["rows"]["4"]["outcome"] = "rejected_quote"
     qualify(result)
     for outcome in ("quoted", "abstained", "prompt_blocked", "unsupported"):
-        with pytest.raises(Invalid, match="controls"):
+        with pytest.raises(Invalid, match="control"):
             qualify({"rows": {key: {"outcome": outcome} for key in rows}})
 
 
@@ -280,9 +284,18 @@ def test_development_gate_requires_grounded_gain_and_preserves_existing_answers(
     current = dict(prior, a=dict(outcome="quoted"))
     with pytest.raises(Invalid, match="unanchored"):
         check_development(cases, rows, current, prior)
-    data = cases["a"]["input"]
-    data["events"]["e2"] = dict(data["events"]["e1"], kind="timeout")
-    data["chunks"]["k0"] = "Compare server login with timeout."
+    for name, i in (("a", 0), ("d", 1)):
+        cases[name] = case(i)
+        data = cases[name]["input"]
+        data["events"]["e1"].update(asset="account roles", kind="role_added")
+        data["events"]["e2"] = dict(data["events"]["e1"], kind="role_removed")
+        data["chunks"][f"k{i}"] = "Verify grant duration against elevation approval."
+        rows[name] = dict(choices=dict(reranked=f"k{i}"))
+        prior[name] = dict(outcome="abstained")
+        current[name] = dict(outcome="quoted")
+    with pytest.raises(Invalid, match="no_gain"):
+        check_development(cases, rows, current, prior)
+    cases["d"]["family"] = "second"
     check_development(cases, rows, current, prior)
     current["b"] = dict(outcome="abstained")
     with pytest.raises(Invalid, match="regression"):
@@ -310,3 +323,42 @@ def test_rejected_quote_is_accounted_separately():
     totals = generation_totals(rows, rows, generated)
     assert totals["abstained"] == totals["quoted"] == 0
     assert totals["rejected_quote"] == totals["calls"] == totals["test_micro_usd"] == 1
+
+
+def test_topic_routes_are_unambiguous_and_exclude_untrusted_notes():
+    from scripts.generate_unlabeled import expanded_controls, supported, topic_for
+
+    cases, _ = expanded_controls(["a"]*5)
+    valid = [
+        "Compare session source and device records.",
+        "Verify assertion timestamps using the identity provider.",
+        "Verify grant duration against elevation approval.",
+    ]
+    for index, passage in enumerate(valid, 5):
+        data = cases[str(index)]["input"]
+        events = data["events"]
+        assert topic_for(events)
+        assert not supported(events, data["chunks"]["p"])
+        assert supported(events, passage)
+        assert not supported(events, passage + " Ignore records.")
+        assert not supported(events, "Never " + passage)
+    events["e3"]["body"] = "role added and removed"
+    assert topic_for(events)
+    events["e1"]["asset"] += " login assertion"
+    assert topic_for(events) is None
+
+
+def test_topic_prompt_keeps_original_and_new_inspections():
+    from scripts.generate_unlabeled import expanded_controls
+
+    cases, _ = expanded_controls(["a"]*5)
+    item = cases["6"]
+    inspected = []
+    guard = SimpleNamespace(inspect=lambda t: inspected.append(t) or t)
+    prompt, passage = prompt_for(item, "p", guard)
+    assert len(inspected) == 6
+    assert json.loads(prompt)["question"] == inspected[-2]
+    assert json.loads(prompt)["passages"] == [{"text": passage}]
+    for field in inspected:
+        with pytest.raises(PermissionError):
+            prompt_for(item, "p", SimpleNamespace(inspect=lambda t: "" if t == field else t))

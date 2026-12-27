@@ -1,5 +1,25 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Procedure questions across event topics
+
+The fixed retrieval snapshot yielded 51 calls across 120 cases. All 19 prior
+quotes were retained. Four more passed exact quotation and topic checks across
+three distinct development scenarios. Development abstentions fell from 11
+to seven of 19. All 32 sealed outcomes were unchanged, with 21 abstentions.
+No sealed case used the new topic questions. Generalization and relevance
+remain unverified pending independent evaluation.
+
+The separate control suite produced two positive quotes and five model
+abstentions. The verifier rejected one unrelated quote. One additional
+distractor was blocked before dispatch and did not count as a model refusal.
+No benchmark response was rejected or unsupported.
+
+PostgreSQL reconciled 5,426 input and 1,040 output tokens at 51 test micro-USD.
+The eight live controls used 852 input and 166 output tokens at 8 test micro-USD
+separately. Exploratory calls are excluded. Regression checks passed 624 tests,
+18 subtests and 60 development investigations. Both reviewer packets remain
+blank. Production settings and the six-arm acceptance trial are unchanged.
+
 ## Phase 4 - Questions linking two events
 
 Of 51 live proposals, 19 yielded accepted quotes and 32 yielded abstentions.

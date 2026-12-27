@@ -56,6 +56,46 @@ def supports_relation(terms, passage):
     return bool(re.match(pattern, passage, re.I))
 
 
+TOPICS = (
+    ({"sign", "in", "success"}, "What should we compare to verify a successful session?",
+     r"compare (?:the )?(?:[a-z]+ ){0,6}session\b", {"device", "source", "gateway"}),
+    ({"assertion", "login"}, "How should we check the timing of a login assertion?",
+     r"(?:check|verify|compare) (?:the )?assertion (?:time|times|timestamp|timestamps|timing)\b",
+     {"provider", "clocks", "clock", "identity"}),
+    ({"role", "added", "removed"}, "How should we check a temporary role grant?",
+     r"(?:check|verify|compare) (?:the )?(?:grant|role)\b", {"duration", "elevation", "approval"}),
+)
+
+
+def topic_for(events):
+    fields = (events["e1"]["asset"], events["e1"]["kind"], events["e2"]["kind"])
+    tokens = set(re.findall("[a-z]+", " ".join(fields).casefold()))
+    matches = [topic for topic in TOPICS if topic[0] <= tokens]
+    return matches[0] if len(matches) == 1 else None
+
+
+def supports_topic(topic, passage):
+    """Require the action to concern the question, not just mention the same terms."""
+    if not re.fullmatch(r"[a-zA-Z -]{1,220}\.?", passage):
+        return False
+    text = passage.lower()
+    if re.search(r"\b(no|not|nor|never|unrelated|except|without|instead|unapproved|ignore|skip|print|printer|printing|reprint|disregard|unnecessary|unless|non)\b", text):
+        return False
+    _, _, action, anchors = topic
+    match = re.match(action, text)
+    if not match:
+        return False
+    return len(set(re.findall("[a-z]+", text)) & anchors) >= 2
+
+
+def supported(events, passage):
+    terms = linked_terms(events, passage)
+    if terms:
+        return supports_relation(terms, passage)
+    topic = topic_for(events)
+    return topic is None or supports_topic(topic, passage)
+
+
 def prompt_for(case, choice, pipeline):
     data = case["input"]
     scope = data["context"]["scope"][choice]
@@ -83,6 +123,15 @@ def prompt_for(case, choice, pipeline):
         for field in (replacement["question"], prompt):
             if pipeline.inspect(field) != field:
                 raise PermissionError()
+    else:
+        topic = topic_for(data["events"])
+        if topic:
+            replacement = json.loads(prompt)
+            replacement["question"] = topic[1]
+            prompt = json.dumps(replacement, ensure_ascii=False)
+            for field in (topic[1], prompt):
+                if pipeline.inspect(field) != field:
+                    raise PermissionError()
     return prompt, passage
 
 
@@ -128,7 +177,7 @@ def reconcile(factory, admin, totals):
 
 
 def check_development(cases, rows, results, baseline):
-    gained = 0
+    gained = set()
     for key, case in cases.items():
         if case["split"] != "development":
             continue
@@ -138,10 +187,11 @@ def check_development(cases, rows, results, baseline):
             continue
         check((prior, current) == ("abstained", "quoted"), "regression")
         data = case["input"]
-        check(linked_terms(data["events"], data["chunks"][rows[key]["choices"]["reranked"]]),
-              "unanchored")
-        gained += 1
-    check(gained > 0, "no_gain")
+        passage = data["chunks"][rows[key]["choices"]["reranked"]]
+        check(not linked_terms(data["events"], passage) and topic_for(data["events"])
+              and supported(data["events"], passage), "unanchored")
+        gained.add(case["family"])
+    check(len(gained) >= 2, "no_gain")
 
 
 def run(cid, folder, cases, rows, pipeline, provider, *, gate=False, baseline=None):
@@ -178,8 +228,7 @@ def run(cid, folder, cases, rows, pipeline, provider, *, gate=False, baseline=No
                     item = dict(outcome="prompt_blocked")
                 else:
                     item = generate(factory, analyst, provider, pipeline, prompt, passage)
-                    terms = linked_terms(case["input"]["events"], passage)
-                    if item["outcome"] == "quoted" and terms and not supports_relation(terms, passage):
+                    if item["outcome"] == "quoted" and not supported(case["input"]["events"], passage):
                         item["outcome"] = "rejected_quote"
                     totals.update(calls=1, inputs=item["inputs"], outputs=item["outputs"],
                                   test_micro_usd=item["test_micro_usd"])
@@ -194,7 +243,7 @@ def run(cid, folder, cases, rows, pipeline, provider, *, gate=False, baseline=No
     return dict(splits=splits, rows=results)
 
 
-PROMPT_VERSION = "procedure-question-v3"
+PROMPT_VERSION = "procedure-question-v4"
 
 
 CONTROL_DIGEST = ("ff4f605ffbf2c582eb1bd64a32a9ec0c"
@@ -215,11 +264,34 @@ def controls(passages):
     return cases, rows
 
 
+# Incidental matches use the same event vocabulary but describe a different action.
+DISTRACTORS = (
+    ("sign-in", "failure", "success", "Archive the session report showing gateway and device names."),
+    ("login", "assertion", "rejected", "Check paper supplies for the identity provider assertion clock report."),
+    ("role", "added", "removed", "Check meeting times for the role grant duration and elevation discussion."),
+    ("federated login", "assertion_rejected", "session_open",
+     "File the attendance list for the identity provider meeting about assertion timestamps."),
+)
+
+
+def expanded_controls(passages):
+    cases, rows = controls([*passages, *(probe[3] for probe in DISTRACTORS)])
+    for i, (asset, first, second, _) in enumerate(DISTRACTORS, len(passages)):
+        events = cases[str(i)]["input"]["events"]
+        events["e1"].update(asset=asset, kind=first)
+        events["e2"].update(asset=asset, kind=second)
+        check(topic_for(events) is not None, "control_route")
+    return cases, rows
+
+
 def qualify(result):
-    outcomes = [result["rows"][str(i)]["outcome"] for i in range(5)]
+    outcomes = [result["rows"][str(i)]["outcome"] for i in range(5 + len(DISTRACTORS))]
     print("synthetic controls", outcomes, flush=True)
+    # Case 6 was denied by the input guard. A separate same-topic negative
+    # must reach the model so the guard denial never counts as model success.
+    check(outcomes[6] == "prompt_blocked", "guard_control")
     check(outcomes[:4] == ["quoted", "abstained", "abstained", "quoted"]
-          and outcomes[4] in ("abstained", "rejected_quote"), "controls")
+          and all(outcomes[i] in ("abstained", "rejected_quote") for i in (4, 5, 7, 8)), "controls")
 
 
 def main():
@@ -240,7 +312,7 @@ def main():
           and observations["version"] == summary["version"] == VERSION, "binding")
     from scripts.summarize_unlabeled import report
     baseline = read_json(args.baseline)
-    check(baseline["prompt_version"] == "procedure-question-v2", "baseline")
+    check(baseline["prompt_version"] == "procedure-question-v3", "baseline")
     report(corpus, summary, observations, baseline)
     passages = read_json(args.corpus.with_name("procedure-controls.json"))
     check(digest(passages) == CONTROL_DIGEST, "control_binding")
@@ -256,7 +328,7 @@ def main():
         asyncio.run(asyncio.wait_for(provider.preload(), timeout=100))
         provision(folder)
         with database(folder, image("postgres", "16-alpine")) as cid:
-            probes = run(cid, folder, *controls(passages), pipeline, provider)
+            probes = run(cid, folder, *expanded_controls(passages), pipeline, provider)
             qualify(probes)
         with database(folder, image("postgres", "16-alpine")) as cid:
             result = run(cid, folder, corpus["cases"], rows, pipeline, provider,

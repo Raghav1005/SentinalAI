@@ -505,6 +505,20 @@ quote separately so the model error stays visible. A paired development
 gate protects previous answers and keeps the retrieval snapshot fixed.
 This is a structural check. Human judgments about relevance remain pending.
 
+## Phase 4 - Measuring gains across scenarios
+
+The previous two recovered answers represented one scenario repeated for two
+tenants. To avoid overstating progress we now count distinct scenarios and
+require improvement on at least two before running sealed inputs. The new
+questions come from structured event topics. The model still has the option
+to abstain. Its quote must describe the expected action and contain supporting
+details. We kept the earlier exact-quote, tenant and guardrail checks.
+
+A synthetic distractor was stopped by the guard before generation. Counting
+that as a correct model refusal would hide a gap in testing. We retained it
+as a guard control and added another example for the same topic that must
+reach Qwen. Independent human review is still needed to assess relevance.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

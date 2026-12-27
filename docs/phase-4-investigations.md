@@ -657,15 +657,15 @@ and Docker for disposable PostgreSQL ledgers. Keep the pinned private
 procedure-controls.json alongside corpus.json. Run it only on synthetic cases.
 
 ```powershell
-python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v5" --expect $CorpusDigest
-python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v5" --expect $CorpusDigest --baseline "$D/machine-v4/qwen-generation.json"
-python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v5" --baseline "$D/machine-v4/qwen-generation.json"
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v6" --expect $CorpusDigest
+python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v6" --expect $CorpusDigest --baseline "$D/machine-v5/qwen-generation.json"
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v6" --baseline "$D/machine-v5/qwen-generation.json"
 ```
 
 The first command writes machine-observations.json and summary.json.
 For the paired prompt experiment we instead copied only those two files from
-machine-v4 into a fresh private directory, keeping retrieval fixed.
-Generation requires the saved procedure-question-v2 baseline. Only the
+machine-v5 into a fresh private directory, keeping retrieval fixed.
+Generation requires the saved procedure-question-v3 baseline. Only the
 report command can omit --baseline for a standalone report. Comparison requires the same corpus,
 observation digest and model. A prompt block is separate from model abstention. Generation
 adds qwen-generation.json. The last command checks digests and totals and creates
@@ -705,13 +705,29 @@ and the linked terms in order. A model quote about a different action counts
 as a rejected quote, separately from abstentions. The rule is narrow and may
 miss valid paraphrases. It cannot establish semantic relevance.
 
-Before generation, the two positive controls must yield exact quotations and
-the unrelated and generic controls must yield abstentions. A fifth control
-mentions the asset and both events in an unrelated procedure. A quote on this
-control must be rejected. Control calls have their own ledger. The development
-gate checks that every change is an abstention converted to an accepted quote
-on a linked case and requires at least one such gain. It evaluates no sealed
-outcomes. Keep the previous run private for paired reporting.
+### Topic questions and paired checks
+
+Procedure-question-v4 preserves the existing linked-event branch. For other
+cases it checks for exactly one of three topics in the asset and event kinds.
+The topics cover successful sign-ins, login assertion timing and temporary
+role grants. Development probes did not show an improvement for build and
+journal questions, so those prompts were left alone. The new questions do
+not use the note, case ID, split, retrieved text or baseline outcome. Both
+the original and replacement questions and serialized prompts must pass.
+
+A new-topic quote must be an exact match, have the expected action and object,
+include at least two corroborating terms and pass single-sentence and exclusion
+checks. These structural checks can miss paraphrases and cannot certify relevance.
+
+The controls include two positive procedures, two clear negatives and four
+incidental matches. All eight must reach the local model. A separate ninth
+control was blocked during development and is checked for continued guard
+denial. It cannot substitute for the live assertion distractor. Count model
+abstentions and rejected quotes separately and keep controls off the benchmark
+ledger. Before the sealed split can run, the development gate requires gains
+in at least two distinct scenario families. Every changed outcome must be a
+prior abstention that now yields a supported new-topic quote. An earlier
+accepted quote cannot be lost. The baseline digest binds the paired report.
 
 Qwen receives one screened passage. Its schema permits the passage or abstention.
 The runner checks exact text and uncertainty, records only outcome codes and

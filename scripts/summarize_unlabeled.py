@@ -54,11 +54,14 @@ def generation_totals(cases, rows, generated):
 def comparison(cases, rows, baseline, current):
     previous = generation_totals(cases, rows, baseline)
     latest = generation_totals(cases, rows, current)
-    new = sum(baseline[k]["outcome"] == "abstained" and current[k]["outcome"] == "quoted" for k in cases)
+    gains = [k for k in cases if baseline[k]["outcome"] == "abstained" and current[k]["outcome"] == "quoted"]
+    new = len(gains)
+    families = len({cases[k]["family"] for k in gains})
     lost = sum(baseline[k]["outcome"] == "quoted" and current[k]["outcome"] == "abstained" for k in cases)
     return [f"Prior run had {previous['abstained']} abstentions in {previous['calls']} calls. "
             f"Current run had {latest['abstained']} in {latest['calls']}. "
-            f"{new} changed from abstention to quote and {lost} from quote to abstention.", ""]
+            f"{new} changed from abstention to quote across {families} distinct scenarios. "
+            f"{lost} changed from quote to abstention.", ""]
 
 
 def report(corpus, summary, observations, generation=None, baseline=None):
@@ -83,20 +86,24 @@ def report(corpus, summary, observations, generation=None, baseline=None):
         from scripts.generate_unlabeled import PROMPT_VERSION
         controls = generation["controls"]
         version = generation["prompt_version"]
-        check(version in ("procedure-question-v2", PROMPT_VERSION), "prompt_version")
-        expected = 5 if version == PROMPT_VERSION else 4
-        check(controls["calls"] == expected and controls["quoted"] == 2 and
+        check(version in ("procedure-question-v2", "procedure-question-v3", PROMPT_VERSION), "prompt_version")
+        expected = {"procedure-question-v2": 4, "procedure-question-v3": 5, PROMPT_VERSION: 8}[version]
+        blocked = int(version == PROMPT_VERSION)
+        check(controls.get("prompt_blocked", 0) == blocked and
+              controls["calls"] == expected and controls["quoted"] == 2 and
               controls["abstained"] + controls.get("rejected_quote", 0) == expected-2 and
               controls.get("rejected_quote", 0) <= expected-4, "control_counts")
-        lines.extend([f"Prompt {version} passed {expected} synthetic controls. "
+        lines.extend([f"Prompt {version} passed {expected} live controls. Additional blocked controls {blocked}. "
                       f"The verifier rejected {controls.get('rejected_quote', 0)} control quotes. Their "
                       f"{controls['inputs']} input and {controls['outputs']} output tokens "
                       f"({controls['test_micro_usd']} test micro-USD) are separate from benchmark totals.", ""])
     if baseline is not None:
         check(generation is not None and "prompt_version" in generation and
               ((generation["prompt_version"] == "procedure-question-v2" and "prompt_version" not in baseline)
-               or (generation["prompt_version"] == PROMPT_VERSION and
-                   baseline.get("prompt_version") == "procedure-question-v2" and
+               or (generation["prompt_version"] in ("procedure-question-v3", PROMPT_VERSION) and
+                   baseline.get("prompt_version") == {
+                       "procedure-question-v3": "procedure-question-v2", PROMPT_VERSION: "procedure-question-v3"
+                   }[generation["prompt_version"]] and
                    generation["baseline_sha256"] == digest(baseline))), "baseline")
         report(corpus, summary, observations, baseline)
     overall = Counter()
