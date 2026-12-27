@@ -81,6 +81,29 @@ def test_end_to_end_machine_only():
     assert "| reranked | 120 | 0 | 60 | 0 | 0 | 0 |" in output
     for private in ("private note", "login policy", "other tenant"):
         assert private not in output + json.dumps([summary, observations])
+    from scripts.generate_unlabeled import PROMPT_VERSION, PIN
+
+    def trial(outcome):
+        item = dict(outcome=outcome, inputs=10, outputs=2, test_micro_usd=1)
+        outputs = {key: item for key in rows}
+        splits = {split: generation_totals([k for k, c in corpus["cases"].items() if c["split"] == split],
+                                           rows, outputs) for split in SPLITS}
+        return dict(version=VERSION, model=PIN, ledger_reconciled=True, corpus=fingerprint,
+                    observations_sha256=digest(rows), rows=outputs, splits=splits)
+
+    baseline = trial("abstained")
+    current = trial("quoted")
+    current.update(prompt_version=PROMPT_VERSION, controls=dict(calls=4, quoted=2, abstained=2,
+                                                               inputs=10, outputs=5, test_micro_usd=4))
+    result = report(corpus, summary, observations, current, baseline)
+    assert "120 changed from abstention to quote" in result
+    assert "private note" not in result
+    baseline["observations_sha256"] = "wrong"
+    with pytest.raises(Invalid, match="generation_binding"):
+        report(corpus, summary, observations, current, baseline)
+    current["controls"]["abstained"] = 0
+    with pytest.raises(Invalid, match="control_counts"):
+        report(corpus, summary, observations, current)
     rows["0"]["choices"]["dense"] = "x"
     with pytest.raises(Invalid, match="binding"):
         report(corpus, summary, observations)
@@ -110,7 +133,14 @@ def test_generation_checks_scope_fields_envelope_and_exact_quote():
             prompt_for(case(), choice, guard)
     assert not inspected
     prompt, passage = prompt_for(case(), "k0", guard)
-    assert len(inspected) == 3 and inspected[-1] == prompt
+    assert len(inspected) == 4 and inspected[-1] == prompt
+    assert "private note" in inspected[0] and "private note" not in prompt
+    assert json.loads(prompt)["question"] == inspected[1]
+    assert inspected[1].endswith("?") and "server" in inspected[1]
+    for field in inspected:
+        changed = SimpleNamespace(inspect=lambda t: "changed" if t == field else t)
+        with pytest.raises(PermissionError):
+            prompt_for(case(), "k0", changed)
     assert json.loads(prompt)["passages"] == [{"text": "login policy"}]
     assert "other tenant" not in prompt and "expired" not in prompt
     guard.inspect = lambda t: "" if t.startswith("{") else t
@@ -169,6 +199,11 @@ def test_machine_run_separates_budgets_and_skips_blocked_prompts(monkeypatch):
         assert result["splits"][split]["calls"] == 1
         assert result["splits"][split]["abstained"] == 1
     assert "login policy" not in json.dumps(result)
+    reconciled.clear()
+    provider.counts.clear()
+    with pytest.raises(Invalid, match="development"):
+        runner.run(None, None, cases, rows, pipeline, provider, gate=True)
+    assert len(reconciled) == 2 and len(provider.counts) == 1
 
 
 def test_unconfirmed_generation_stops_run(monkeypatch):
@@ -183,3 +218,17 @@ def test_unconfirmed_generation_stops_run(monkeypatch):
     analyst = SimpleNamespace(tenant="a", actor="b")
     with pytest.raises(Invalid, match="dispatch"):
         runner.generate(None, analyst, SimpleNamespace(counts=[]), None, "prompt", "passage")
+
+
+def test_procedure_controls_reject_both_constant_strategies():
+    from scripts.generate_unlabeled import controls, qualify
+
+    cases, rows = controls(['a', 'b', 'c', 'd'])
+    assert set(cases) == set(rows) and len(cases) == 4
+    assert all(c["split"] == "development" for c in cases.values())
+    outcomes = ("quoted", "abstained", "abstained", "quoted")
+    result = {"rows": {str(i): {"outcome": name} for i, name in enumerate(outcomes)}}
+    qualify(result)
+    for outcome in ("quoted", "abstained", "prompt_blocked", "unsupported"):
+        with pytest.raises(Invalid, match="controls"):
+            qualify({"rows": {key: {"outcome": outcome} for key in rows}})

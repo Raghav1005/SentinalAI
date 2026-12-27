@@ -4,7 +4,10 @@ The owner requested a scoped synthetic test. Broader deployment and
 independent human review remain pending. The four-case live drill uses a single disposable tenant. The
 [unlabeled benchmark](phase-4-investigations.md#unlabeled-evaluation) uses
 separate temporary grants and budgets per synthetic tenant and split.
-Both splits have now been exercised by machines. Withhold machine outputs
+Both splits have now been exercised by machines. The procedure question
+belongs to the private machine experiment only. It does not replace the
+review-v2 trial prompt, manifest or receipt. Keep the private development
+control file separate from the reviewer packets. Withhold machine outputs
 from reviewers and disclose this exposure when reporting final results.
 
 ## Preparation status

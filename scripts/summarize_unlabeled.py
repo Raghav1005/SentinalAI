@@ -51,7 +51,17 @@ def generation_totals(cases, rows, generated):
     return totals
 
 
-def report(corpus, summary, observations, generation=None):
+def comparison(cases, rows, baseline, current):
+    previous = generation_totals(cases, rows, baseline)
+    latest = generation_totals(cases, rows, current)
+    new = sum(baseline[k]["outcome"] == "abstained" and current[k]["outcome"] == "quoted" for k in cases)
+    lost = sum(baseline[k]["outcome"] == "quoted" and current[k]["outcome"] == "abstained" for k in cases)
+    return [f"Prior run had {previous['abstained']} abstentions in {previous['calls']} calls. "
+            f"Current run had {latest['abstained']} in {latest['calls']}. "
+            f"{new} changed from abstention to quote and {lost} from quote to abstention.", ""]
+
+
+def report(corpus, summary, observations, generation=None, baseline=None):
     fingerprint = prepare(corpus)["corpus"]
     rows = observations["rows"]
     check(summary["corpus"] == observations["corpus"] == fingerprint and
@@ -69,6 +79,18 @@ def report(corpus, summary, observations, generation=None):
              "A pair consists of two tenant variants of one scenario. Same and different compare "
              "selected text exactly. One and neither count variants with a selection. "
              "The fallback requires two candidates, a lead of at least one logit and dense similarity of at least 0.25.", ""]
+    if generation is not None and "prompt_version" in generation:
+        from scripts.generate_unlabeled import PROMPT_VERSION
+        controls = generation["controls"]
+        check(generation["prompt_version"] == PROMPT_VERSION and controls["calls"] == 4 and
+              controls["quoted"] == controls["abstained"] == 2, "control_counts")
+        lines.extend([f"Prompt {PROMPT_VERSION} passed four synthetic controls. Their "
+                      f"{controls['inputs']} input and {controls['outputs']} output tokens "
+                      f"({controls['test_micro_usd']} test micro-USD) are separate from benchmark totals.", ""])
+    if baseline is not None:
+        check(generation is not None and "prompt_version" in generation and
+              "prompt_version" not in baseline, "baseline")
+        report(corpus, summary, observations, baseline)
     overall = Counter()
     for split in (*SPLITS, "combined"):
         cases = {k: c for k, c in corpus["cases"].items() if split == "combined" or c["split"] == split}
@@ -109,6 +131,8 @@ def report(corpus, summary, observations, generation=None):
                           f"responses {g['unsupported']}, gateway denials {g['gateway_denied']}.",
                           f"- Reconciled {g['inputs']} input and {g['outputs']} output tokens. "
                           f"Test cost was {g['test_micro_usd']} micro-USD at synthetic rates.", ""])
+            if baseline is not None:
+                lines.extend(comparison(cases, rows, baseline["rows"], generation["rows"]))
     return "\n".join(lines)
 
 
@@ -116,12 +140,14 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("corpus", type=Path)
     cli.add_argument("output", type=Path)
+    cli.add_argument("--baseline", type=Path)
     args = cli.parse_args()
     try:
         generated = args.output/"qwen-generation.json"
         content = report(read_json(args.corpus), read_json(args.output/"summary.json"),
                          read_json(args.output/"machine-observations.json"),
-                         read_json(generated) if generated.exists() else None)
+                         read_json(generated) if generated.exists() else None,
+                         read_json(args.baseline) if args.baseline else None)
         with (args.output/"evaluation-report.md").open("x", encoding="utf8") as stream:
             stream.write(content)
         return 0

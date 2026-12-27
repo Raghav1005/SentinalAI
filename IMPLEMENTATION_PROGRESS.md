@@ -1,5 +1,22 @@
 # SentinelAI implementation progress
 
+## Phase 4 - Qwen procedure selection
+
+- Kept the original 120-case retrieval snapshot fixed. The initial event-based
+  revision abstained on 16 development calls and blocked three prompts. It
+  also exercised the sealed split. Only development results informed revisions.
+- The asset question passed two positive and two negative synthetic probes
+  before the paired run. Development abstentions fell from 19 to 13 of 19.
+  Sealed abstentions fell from 26 to 21 of 32. Of 51 proposals, 15 changed
+  to exact quotes and four changed to abstention. No unsupported responses,
+  prompt blocks or gateway denials occurred. The other 69 cases had no proposal.
+- Reconciled 5,429 input and 992 output tokens at 51 test micro-USD for the
+  final benchmark alone. Control and exploratory calls are separate.
+- Passed 618 tests, 18 subtests and 60 development investigations. Both
+  review packets still lack all 120 labels. The narrower question measures
+  procedure extraction only. Relevance and false refusals remain unverified.
+  Production, reviewer materials and the official six-arm trial are unchanged.
+
 ## Phase 4 - Relative ranking and live benchmark generation
 
 - Froze a development-only ranking fallback before rerunning both splits.

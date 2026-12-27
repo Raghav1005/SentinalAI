@@ -475,6 +475,21 @@ that requires a clear lead and independent dense similarity support. The fallbac
 can still choose the wrong passage. We record exact extraction and abstention
 separately and reserve relevance judgments for independent reviewers.
 
+## Phase 4 - Excessive Qwen abstention
+
+The original generator abstained on all 19 development proposals. The evidence
+often described a review procedure while the prompt asked for support for an
+incident description. A question containing event codes still produced no
+quotes on development calls. A different constrained format quoted even
+unrelated examples. Neither behavior was acceptable.
+
+We retained the choice between an exact quote and abstention, asked a shorter
+question about the affected asset and kept full input screening. This targets
+procedure selection. It does not establish that the incident occurred or that
+the chosen procedure applies to every detail. Positive and negative controls
+catch constant behavior, and matching the retrieval snapshot isolates prompt
+changes from ranking changes. Independent review still determines relevance.
+
 ## Phases 5 through 7 - Planned work
 
 The [roadmap](SentinelAI-Phase-0.md) and [phase checklist](../AGENTS.md)

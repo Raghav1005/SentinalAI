@@ -653,15 +653,20 @@ Keep application generation disabled pending independent qualification.
 Use the private review-v2 corpus, its trusted receipt digest, a new private
 output directory outside Git and pinned local guardrail and retrieval caches.
 The optional middle command requires the pinned local Qwen model in Ollama
-and Docker for a disposable PostgreSQL ledger. Run it only on synthetic cases.
+and Docker for disposable PostgreSQL ledgers. Keep the pinned private
+procedure-controls.json alongside corpus.json. Run it only on synthetic cases.
 
 ```powershell
-python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v2" --expect $CorpusDigest
-python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v2" --expect $CorpusDigest
-python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v2"
+python -m scripts.evaluate_unlabeled "$D/corpus.json" "$D/machine-v4" --expect $CorpusDigest
+python -m scripts.generate_unlabeled "$D/corpus.json" "$D/machine-v4" --expect $CorpusDigest
+python -m scripts.summarize_unlabeled "$D/corpus.json" "$D/machine-v4" --baseline "$D/machine-v2/qwen-generation.json"
 ```
 
-The first command writes machine-observations.json and summary.json. Generation
+The first command writes machine-observations.json and summary.json.
+For the paired prompt experiment we instead copied only those two files from
+machine-v2 into a fresh private directory, keeping retrieval fixed. Omit
+--baseline for a standalone report. Comparison requires the same corpus,
+observation digest and model. A prompt block is separate from model abstention. Generation
 adds qwen-generation.json. The last command checks digests and totals and creates
 evaluation-report.md without inference. Keep these files away from reviewers.
 Both splits have been machine-exercised. Do not tune on sealed results.
@@ -681,8 +686,19 @@ adds a separate relevance check. These are heuristic cutoffs frozen before
 the rerun. Production search is unchanged. The reranker proposed 19 of 43
 scored development cases and 32 of 44 scored sealed cases.
 
-Qwen receives one proposed passage and the event query after fresh field and
-serialized prompt inspection. Its schema permits the passage or abstention.
+The procedure-question-v2 probe asks which checks the passage recommends for
+the affected asset. Retrieval still uses event kinds and the note. Guardrails
+inspect the original query, the asset question, the proposed passage and the
+complete serialized prompt. An unsafe original query still stops dispatch.
+The operator note is excluded from the model question.
+
+Before benchmark generation, four development controls must produce exact
+quotes on two related checks and abstentions on unrelated and generic advice.
+Control calls have their own temporary ledger. Before sealed generation the
+development run must include both a quote and an abstention and no unsupported
+output. This catches constant responses without treating coverage as accuracy.
+
+Qwen receives one screened passage. Its schema permits the passage or abstention.
 The runner checks exact text and uncertainty, records only outcome codes and
 usage by opaque case ID and reconciles each tenant and split against a separate
 synthetic budget. Test rates are 1,000 and 10,000 micro-USD per million input
